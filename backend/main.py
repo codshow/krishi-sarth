@@ -33,6 +33,7 @@ load_dotenv()
 def generate_invoice_pdf_bytes(order: dict) -> bytes:
     """Generate a clean Krishi-Sarthi Farm-to-Home PDF Tax Invoice in memory."""
     from fpdf import FPDF
+    from fpdf.enums import XPos, YPos
 
     def clean(val):
         txt = str(val or "").replace("₹", "Rs. ")
@@ -57,23 +58,6 @@ def generate_invoice_pdf_bytes(order: dict) -> bytes:
     pdf.line(23, 23.5, 25.5, 21.5)
     pdf.line(23, 25.5, 20.5, 23.5)
 
-    pdf.set_text_color(255, 255, 255)
-    pdf.set_font("Helvetica", "B", 18)
-    pdf.set_xy(35, 14)
-    pdf.cell(101, 8, "Krishi-Sarthi Organic", ln=0)
-    pdf.set_font("Helvetica", "B", 10)
-    pdf.cell(58, 8, "PAID - DIRECT TRADE", align="R", ln=1)
-    pdf.set_font("Helvetica", "", 9)
-    pdf.set_x(35)
-    pdf.cell(159, 6, "Zero-Middleman Farm-to-Home Tax Invoice & Official Receipt", ln=1)
-    pdf.set_font("Helvetica", "", 8)
-    pdf.set_x(35)
-    pdf.cell(159, 5, "Support: +91 6203295300  |  Email: krishisarthii@gmail.com", ln=1)
-
-    pdf.set_text_color(26, 31, 28)
-    pdf.ln(10)
-
-    # Invoice & Buyer Metadata
     order_id = clean(order.get("order_id", "KS-ORD-000000"))
     tracking_id = clean(order.get("tracking_id", "KS-TRK-LIVE"))
     ordered_at = clean(order.get("ordered_at", ""))
@@ -84,40 +68,74 @@ def generate_invoice_pdf_bytes(order: dict) -> bytes:
     farm_loc = clean(order.get("farm_location", "India"))
     pay_method = clean(order.get("payment_method", "UPI"))
     pay_status = clean(order.get("payment_status", "Paid"))
+    badge_txt = "PAY ON DELIVERY" if "COD" in pay_method.upper() else "PAID - DIRECT TRADE"
+
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Helvetica", "B", 18)
+    pdf.set_xy(35, 14)
+    pdf.cell(101, 8, "Krishi-Sarthi Organic", new_x=XPos.RIGHT, new_y=YPos.TOP)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(58, 8, badge_txt, align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.set_font("Helvetica", "", 9)
+    pdf.set_x(35)
+    pdf.cell(159, 6, "Zero-Middleman Farm-to-Home Tax Invoice & Official Receipt", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.set_font("Helvetica", "", 8)
+    pdf.set_x(35)
+    pdf.cell(159, 5, "Support: +91 6203295300  |  Email: krishisarthii@gmail.com", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    pdf.set_text_color(26, 31, 28)
+    pdf.ln(8)
 
     pdf.set_font("Helvetica", "B", 10)
-    pdf.cell(95, 6, f"Invoice / Order ID: {order_id}", ln=0)
-    pdf.cell(95, 6, f"Tracking ID: {tracking_id}", align="R", ln=1)
+    pdf.cell(95, 6, f"Invoice / Order ID: {order_id}", new_x=XPos.RIGHT, new_y=YPos.TOP)
+    pdf.cell(95, 6, f"Tracking ID: {tracking_id}", align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.set_font("Helvetica", "", 9)
-    pdf.cell(95, 6, f"Order Date: {ordered_at}", ln=0)
-    pdf.cell(95, 6, f"Payment: {pay_method} ({pay_status})", align="R", ln=1)
+    pdf.cell(95, 6, f"Order Date: {ordered_at}", new_x=XPos.RIGHT, new_y=YPos.TOP)
+    pdf.cell(95, 6, f"Payment: {pay_method} ({pay_status})", align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.ln(4)
+
+    # Dynamic Two-Column Customer & Traceability Box (never overflows or truncates mid-word)
+    box_top = pdf.get_y()
+    col_w = 86
+    left_heading = "BILLED TO (CUSTOMER):"
+    right_heading = "FARMER & ORIGIN TRACEABILITY:"
+    left_body = f"{buyer_name}" + (f" ({buyer_phone})" if buyer_phone else "") + f"\nAddress: {delivery_addr}"
+    right_body = f"Farmer: {farmer_name}\nOrigin: {farm_loc}"
+
+    pdf.set_font("Helvetica", "", 8.5)
+    left_lines = pdf.multi_cell(col_w, 4.5, left_body, dry_run=True, output="LINES")
+    right_lines = pdf.multi_cell(col_w, 4.5, right_body, dry_run=True, output="LINES")
+    max_lines = max(len(left_lines), len(right_lines), 2)
+    box_h = 11 + max_lines * 4.5 + 3
 
     pdf.set_fill_color(250, 248, 245)
     pdf.set_draw_color(220, 215, 205)
-    pdf.rect(10, pdf.get_y(), 190, 28, style="DF")
-    y0 = pdf.get_y() + 3
-    pdf.set_xy(14, y0)
-    pdf.set_font("Helvetica", "B", 9)
-    pdf.cell(90, 5, "BILLED TO (CUSTOMER):", ln=0)
-    pdf.cell(90, 5, "FARMER & ORIGIN TRACEABILITY:", ln=1)
-    pdf.set_font("Helvetica", "", 9)
+    pdf.rect(10, box_top, 190, box_h, style="DF")
+
+    pdf.set_xy(14, box_top + 3.5)
+    pdf.set_font("Helvetica", "B", 8.5)
+    pdf.cell(col_w, 5, left_heading, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.set_x(14)
-    pdf.cell(90, 5, f"{buyer_name} ({buyer_phone})", ln=0)
-    pdf.cell(90, 5, f"Farmer: {farmer_name}", ln=1)
-    pdf.set_x(14)
-    pdf.cell(90, 5, f"Address: {delivery_addr[:42]}", ln=0)
-    pdf.cell(90, 5, f"Origin: {farm_loc[:42]}", ln=1)
-    pdf.ln(12)
+    pdf.set_font("Helvetica", "", 8.5)
+    pdf.multi_cell(col_w, 4.5, left_body)
+
+    pdf.set_xy(106, box_top + 3.5)
+    pdf.set_font("Helvetica", "B", 8.5)
+    pdf.cell(col_w, 5, right_heading, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.set_x(106)
+    pdf.set_font("Helvetica", "", 8.5)
+    pdf.multi_cell(col_w, 4.5, right_body)
+
+    pdf.set_y(box_top + box_h + 5)
 
     # Line Item Table Header
     pdf.set_fill_color(27, 107, 58)
     pdf.set_text_color(255, 255, 255)
     pdf.set_font("Helvetica", "B", 9)
-    pdf.cell(85, 9, "  Organic Produce Item", fill=True)
-    pdf.cell(30, 9, "Quantity", align="C", fill=True)
-    pdf.cell(35, 9, "Farm-Gate Rate", align="R", fill=True)
-    pdf.cell(40, 9, "Amount (INR)  ", align="R", fill=True, ln=1)
+    pdf.cell(92, 9, "  Organic Produce Item", fill=True)
+    pdf.cell(24, 9, "Quantity", align="C", fill=True)
+    pdf.cell(34, 9, "Farm-Gate Rate", align="R", fill=True)
+    pdf.cell(40, 9, "Amount (INR)  ", align="R", fill=True, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
     # Line Item Row(s)
     items_list = order.get("items") or [
@@ -131,48 +149,79 @@ def generate_invoice_pdf_bytes(order: dict) -> bytes:
     qty = float(order.get("quantity_kg", 1) or 1)
     subtotal = float(order.get("crop_subtotal") or order.get("crop_total") or (qty * float(order.get("price_per_kg", 0) or 0)))
     del_fee = float(order.get("delivery_fee", 0) or 0)
-    grand_total = float(order.get("grand_total", subtotal + del_fee) or 0)
+    credits_used = float(order.get("harit_credits_used", 0) or 0)
+    grand_total = float(order.get("grand_total", max(0.0, subtotal + del_fee - credits_used)) or 0)
 
-    pdf.set_text_color(26, 31, 28)
-    pdf.set_font("Helvetica", "", 9)
     for it in items_list:
         c_name = clean(it.get("crop", "Organic Produce"))
         i_qty = float(it.get("quantity_kg", 1) or 1)
         i_rate = float(it.get("price_per_kg", 0) or 0)
         i_sub = float(it.get("subtotal") or round(i_qty * i_rate, 2))
-        pdf.cell(85, 9, f"  {c_name[:34]} (100% Chemical-Free)", border="B")
-        pdf.cell(30, 9, f"{i_qty:g} kg", align="C", border="B")
-        pdf.cell(35, 9, f"Rs. {i_rate:.2f}/kg", align="R", border="B")
-        pdf.cell(40, 9, f"Rs. {i_sub:.2f}  ", align="R", border="B", ln=1)
-    pdf.ln(6)
+
+        pdf.set_font("Helvetica", "B", 8.5)
+        name_lines = pdf.multi_cell(88, 4.5, c_name, dry_run=True, output="LINES")
+        row_h = max(10.5, len(name_lines) * 4.5 + 5.5)
+
+        if pdf.get_y() + row_h > 270:
+            pdf.add_page()
+
+        row_y = pdf.get_y()
+        pdf.set_xy(12, row_y + 1.5)
+        pdf.set_text_color(26, 31, 28)
+        pdf.multi_cell(88, 4.5, c_name)
+        pdf.set_xy(12, row_y + 1.5 + len(name_lines) * 4.5)
+        pdf.set_font("Helvetica", "", 7.5)
+        pdf.set_text_color(91, 100, 95)
+        pdf.cell(88, 3.5, "100% Chemical-Free Direct Harvest")
+
+        pdf.set_text_color(26, 31, 28)
+        pdf.set_font("Helvetica", "", 9)
+        pdf.set_xy(102, row_y)
+        pdf.cell(24, row_h, f"{i_qty:g} kg", align="C")
+        pdf.cell(34, row_h, f"Rs. {i_rate:.2f}/kg", align="R")
+        pdf.cell(40, row_h, f"Rs. {i_sub:.2f}  ", align="R")
+
+        pdf.set_draw_color(236, 231, 221)
+        pdf.line(10, row_y + row_h, 200, row_y + row_h)
+        pdf.set_y(row_y + row_h)
+
+    pdf.ln(5)
 
     # Totals Block
+    pdf.set_text_color(26, 31, 28)
+    pdf.set_font("Helvetica", "", 9)
     pdf.set_x(115)
     pdf.cell(45, 6, "Produce Subtotal:", align="L")
-    pdf.cell(40, 6, f"Rs. {subtotal:.2f}  ", align="R", ln=1)
+    pdf.cell(40, 6, f"Rs. {subtotal:.2f}  ", align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.set_x(115)
     pdf.cell(45, 6, "Logistics / Delivery:", align="L")
-    pdf.cell(40, 6, f"Rs. {del_fee:.2f}  ", align="R", ln=1)
+    pdf.cell(40, 6, f"Rs. {del_fee:.2f}  ", align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    if credits_used > 0:
+        pdf.set_x(115)
+        pdf.set_text_color(27, 107, 58)
+        pdf.cell(45, 6, "Krishi Cash Redeemed:", align="L")
+        pdf.cell(40, 6, f"-Rs. {credits_used:.2f}  ", align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.set_text_color(26, 31, 28)
     pdf.set_x(115)
     pdf.cell(45, 6, "Middleman Commission:", align="L")
-    pdf.cell(40, 6, "Rs. 0.00 (0%)  ", align="R", ln=1)
+    pdf.cell(40, 6, "Rs. 0.00 (0%)  ", align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
     pdf.set_x(115)
     pdf.set_font("Helvetica", "B", 11)
     pdf.set_text_color(27, 107, 58)
+    pdf.set_draw_color(26, 31, 28)
     pdf.cell(45, 9, "Total Paid:", border="T", align="L")
-    pdf.cell(40, 9, f"Rs. {grand_total:.2f}  ", border="T", align="R", ln=1)
+    pdf.cell(40, 9, f"Rs. {grand_total:.2f}  ", border="T", align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
-    pdf.ln(10)
+    pdf.ln(8)
     pdf.set_text_color(100, 105, 102)
     pdf.set_font("Helvetica", "I", 8)
-    pdf.cell(190, 5, "Computer-generated Tax Invoice by Krishi-Sarthi. 100% direct payout guaranteed to farmer.", align="C", ln=1)
+    pdf.cell(190, 5, "Computer-generated Tax Invoice by Krishi-Sarthi. 100% direct payout guaranteed to farmer.", align="C", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.set_font("Helvetica", "B", 8)
     pdf.set_text_color(27, 107, 58)
-    pdf.cell(190, 5, "Krishi-Sarthi Support: +91 6203295300  |  krishisarthii@gmail.com", align="C", ln=1)
+    pdf.cell(190, 5, "Krishi-Sarthi Support: +91 6203295300  |  krishisarthii@gmail.com", align="C", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
-    out = pdf.output(dest="S")
-    return out.encode("latin-1") if isinstance(out, str) else bytes(out)
+    return bytes(pdf.output())
 
 
 app = FastAPI(title="Krishi-Sarthi API", version="4.0.0")
