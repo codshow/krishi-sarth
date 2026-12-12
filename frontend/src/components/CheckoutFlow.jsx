@@ -77,7 +77,7 @@ export default function CheckoutFlow({
       : '';
 
   const upiPayload = activeTarget
-    ? `upi://pay?pa=krishisarthi@upi&pn=Krishi-Sarthi&am=${displayGrandTotal.toFixed(2)}&cu=INR&tn=${encodeURIComponent(activeTarget.crop)}`
+    ? `upi://pay?pa=6203295300@upi&pn=Krishi-Sarthi&am=${displayGrandTotal.toFixed(2)}&cu=INR&tn=${encodeURIComponent(activeTarget.crop)}`
     : '';
 
   return (
