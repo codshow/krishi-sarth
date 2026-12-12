@@ -1,0 +1,14 @@
+fastapi
+uvicorn
+pydantic
+python-dotenv
+langchain-groq
+langgraph
+langchain-core
+requests
+python-multipart
+fpdf2
+PyJWT
+twilio
+pytest
+httpx

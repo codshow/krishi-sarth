@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450">
+  <rect width="800" height="450" fill="#FFF8EE"/>
+  <circle cx="400" cy="205" r="125" fill="#92400E" opacity="0.08"/>
+  
+        <rect x="305" y="160" width="95" height="75" rx="14" fill="#B45309" stroke="#78350F" stroke-width="4"/>
+        <rect x="415" y="150" width="95" height="85" rx="14" fill="#92400E" stroke="#78350F" stroke-width="4"/>
+        <rect x="355" y="210" width="105" height="65" rx="14" fill="#D97706" stroke="#78350F" stroke-width="4"/>
+    
+  <text x="400" y="330" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="800" font-size="26" fill="#1A1F1C">Natural Organic Jaggery (Gur)</text>
+  <text x="400" y="362" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="600" font-size="15" fill="#92400E">Chemical-Free Sugarcane & Palm Gur</text>
+</svg>

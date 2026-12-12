@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450">
+  <rect width="800" height="450" fill="#FFFDF7"/>
+  <circle cx="400" cy="205" r="125" fill="#F59E0B" opacity="0.08"/>
+  
+        <circle cx="340" cy="195" r="34" fill="#FFFBEB" stroke="#D97706" stroke-width="4"/>
+        <circle cx="405" cy="175" r="38" fill="#FEF3C7" stroke="#B45309" stroke-width="4"/>
+        <circle cx="465" cy="200" r="32" fill="#FFFBEB" stroke="#D97706" stroke-width="4"/>
+        <circle cx="375" cy="235" r="36" fill="#FEF3C7" stroke="#B45309" stroke-width="4"/>
+        <circle cx="435" cy="240" r="33" fill="#FFFBEB" stroke="#D97706" stroke-width="4"/>
+    
+  <text x="400" y="330" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="800" font-size="26" fill="#1A1F1C">Mithila Fox Nut (Makhana)</text>
+  <text x="400" y="362" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="600" font-size="15" fill="#F59E0B">Popped Lotus Seeds • Bihar</text>
+</svg>

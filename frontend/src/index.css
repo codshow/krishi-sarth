@@ -1,0 +1,178 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body {
+  background-color: #FAF8F5;
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Dark Mode Palette (toggled via html.dark) */
+html.dark,
+html.dark body {
+  background-color: #0e1512 !important;
+  color: #eef4f0 !important;
+}
+
+html.dark .bg-\[\#F7F5F0\] {
+  background-color: #0e1512 !important;
+}
+
+html.dark .bg-white,
+html.dark .bg-white\/95,
+html.dark .bg-white\/90,
+html.dark .bg-white\/80 {
+  background-color: #16221c !important;
+  color: #eef4f0;
+}
+
+html.dark .bg-\[\#FAF8F5\],
+html.dark .bg-\[\#FAF8F5\]\/95,
+html.dark .bg-\[\#FAF8F5\]\/90,
+html.dark .bg-\[\#FAF8F5\]\/80,
+html.dark .bg-\[\#FAFDFB\],
+html.dark .bg-\[\#EFECE4\] {
+  background-color: #1c2b24 !important;
+}
+
+html.dark .hover\:bg-white:hover,
+html.dark .hover\:bg-\[\#FAF8F5\]:hover,
+html.dark .hover\:bg-\[\#EFECE4\]:hover {
+  background-color: #23362d !important;
+}
+
+html.dark .bg-\[\#EAF5EE\],
+html.dark .bg-\[\#ECFDF5\] {
+  background-color: #123322 !important;
+}
+
+html.dark .bg-\[\#FFF0E8\],
+html.dark .bg-\[\#FFF7ED\] {
+  background-color: #361d12 !important;
+}
+
+html.dark .bg-\[\#EEF2FF\],
+html.dark .bg-\[\#F5F3FF\] {
+  background-color: #1d2442 !important;
+}
+
+html.dark .bg-\[\#F0F9FF\] {
+  background-color: #152936 !important;
+}
+
+html.dark .bg-\[\#FEF3C7\],
+html.dark .bg-amber-100,
+html.dark .bg-amber-50 {
+  background-color: #2c2210 !important;
+}
+
+html.dark .bg-\[\#FEF2F2\],
+html.dark .bg-red-50 {
+  background-color: #34181a !important;
+}
+
+html.dark .bg-\[\#1F2421\] {
+  background-color: #246a42 !important;
+  color: #ffffff !important;
+}
+
+html.dark .bg-gradient-to-r.from-\[\#FFF7ED\],
+html.dark .bg-gradient-to-r.from-\[\#EAF5EE\] {
+  background-image: linear-gradient(to right, #232016, #142a1e) !important;
+}
+
+html.dark .border-\[\#E8E4DC\],
+html.dark .border-\[\#DCD7CD\],
+html.dark .border-\[\#F0ECE4\],
+html.dark .border-\[\#ECE7DD\],
+html.dark .border-\[\#CBE7D5\],
+html.dark .border-\[\#FED7AA\],
+html.dark .border-\[\#BAE6FD\],
+html.dark .border-\[\#FDE68A\],
+html.dark .border-\[\#A7F3D0\],
+html.dark .border-\[\#DDD6FE\],
+html.dark .border-\[\#FECACA\],
+html.dark .border-red-200,
+html.dark .border-white {
+  border-color: #293e34 !important;
+}
+
+html.dark .text-\[\#1A1F1C\],
+html.dark .text-\[\#1F2421\],
+html.dark .text-\[\#3F4642\],
+html.dark .text-\[\#4A524D\] {
+  color: #eef4f0 !important;
+}
+
+html.dark .text-\[\#5B645F\],
+html.dark .text-\[\#6B726E\],
+html.dark .text-\[\#8A928D\] {
+  color: #a6bab0 !important;
+}
+
+html.dark .text-\[\#1B6B3A\],
+html.dark .text-\[\#047857\] {
+  color: #5ce08e !important;
+}
+
+html.dark .text-\[\#B85422\],
+html.dark .text-\[\#9A3412\],
+html.dark .text-\[\#D95D24\] {
+  color: #fdba74 !important;
+}
+
+html.dark .text-\[\#92400E\],
+html.dark .text-\[\#B45309\],
+html.dark .text-amber-900 {
+  color: #fcd34d !important;
+}
+
+html.dark .text-\[\#4338CA\],
+html.dark .text-\[\#6D28D9\] {
+  color: #a5b4fc !important;
+}
+
+html.dark .text-\[\#0369A1\],
+html.dark .text-\[\#0C4A6E\] {
+  color: #7dd3fc !important;
+}
+
+html.dark .text-red-700,
+html.dark .text-\[\#B91C1C\],
+html.dark .text-\[\#991B1B\] {
+  color: #fca5a5 !important;
+}
+
+html.dark .bg-\[\#1B6B3A\],
+html.dark .bg-\[\#D95D24\],
+html.dark .bg-\[\#B45309\],
+html.dark .bg-\[\#0369A1\],
+html.dark .bg-\[\#4338CA\] {
+  color: #ffffff !important;
+}
+
+html.dark input,
+html.dark textarea,
+html.dark select,
+html.dark select option {
+  background-color: #111b16 !important;
+  color: #eef4f0 !important;
+  border-color: #2f463b !important;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #7e968a !important;
+}

@@ -1,0 +1,16 @@
+{
+  "name": "Krishi-Sarthi • Direct Organic Farm Commerce & Farmer AI",
+  "short_name": "Krishi-Sarthi",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF8F5",
+  "theme_color": "#1B6B3A",
+  "description": "Zero-middleman direct farm-to-home commerce, AI Krishi advisor across 14 Indian languages, live weather, and government scheme empowerment.",
+  "icons": [
+    {
+      "src": "/crops/makhana.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}

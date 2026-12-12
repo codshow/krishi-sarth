@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450">
+  <rect width="800" height="450" fill="#F0FDF4"/>
+  <circle cx="400" cy="205" r="125" fill="#15803D" opacity="0.08"/>
+  
+        <ellipse cx="400" cy="225" rx="115" ry="42" fill="#16A34A"/>
+        <circle cx="360" cy="205" r="13" fill="#4ADE80"/><circle cx="395" cy="198" r="13" fill="#22C55E"/>
+        <circle cx="430" cy="205" r="13" fill="#4ADE80"/><circle cx="380" cy="222" r="13" fill="#22C55E"/>
+        <circle cx="415" cy="222" r="13" fill="#4ADE80"/>
+    
+  <text x="400" y="330" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="800" font-size="26" fill="#1A1F1C">Organic Green Moong Dal</text>
+  <text x="400" y="362" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="600" font-size="15" fill="#15803D">Whole & Split Mung Beans</text>
+</svg>

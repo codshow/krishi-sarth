@@ -1,0 +1,503 @@
+import os
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+_TEST_DB = os.path.join(tempfile.gettempdir(), "krishi_sarthi_unittest.db")
+if os.path.exists(_TEST_DB):
+    os.remove(_TEST_DB)
+os.environ["KRISHI_DB_PATH"] = _TEST_DB
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+import main  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+
+class KrishiSarthiApiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.client = TestClient(main.app)
+
+    @classmethod
+    def tearDownClass(cls):
+        if os.path.exists(_TEST_DB):
+            os.remove(_TEST_DB)
+
+    def test_root_and_listings(self):
+        r = self.client.get("/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["total_listings"], 3196)
+
+        org = self.client.get("/api/listings?organic_only=true")
+        self.assertEqual(org.status_code, 200)
+        self.assertEqual(len(org.json()["listings"]), 1595)
+
+    def test_otp_flow_and_limits(self):
+        # Reject invalid email / phone input
+        bad_fmt = self.client.post("/api/send-otp", json={"email": "9876543210", "role": "customer"})
+        self.assertEqual(bad_fmt.status_code, 400)
+
+        s = self.client.post("/api/send-otp", json={"email": "user1@example.com", "role": "customer"})
+        self.assertEqual(s.status_code, 200)
+        code = s.json().get("dev_otp")
+        self.assertTrue(code and len(code) == 6)
+
+        # Wrong OTP increments attempts; 5th wrong attempt returns 429
+        for _ in range(4):
+            bad = self.client.post("/api/verify-otp", json={"email": "user1@example.com", "otp": "000000"})
+            self.assertEqual(bad.status_code, 400)
+        locked = self.client.post("/api/verify-otp", json={"email": "user1@example.com", "otp": "000000"})
+        self.assertEqual(locked.status_code, 429)
+
+        # Fresh OTP succeeds for a first-time user, flags is_new_user, persists to DB, and issues JWT
+        s2 = self.client.post("/api/send-otp", json={"email": "farmer1@example.com", "role": "farmer"})
+        self.assertEqual(s2.status_code, 200)
+        self.assertTrue(s2.json()["is_new_user"])
+        code2 = s2.json()["dev_otp"]
+        ok = self.client.post(
+            "/api/verify-otp",
+            json={"email": "farmer1@example.com", "otp": code2, "name": "Ramesh Kisan", "phone": "9876500001"},
+        )
+        self.assertEqual(ok.status_code, 200)
+        self.assertIn("token", ok.json())
+        self.assertTrue(ok.json()["is_new_user"])
+        self.assertEqual(ok.json()["user"]["role"], "farmer")
+        self.assertEqual(ok.json()["user"]["name"], "Ramesh Kisan")
+
+        # Subsequent OTP request recognizes existing account (is_new_user = False)
+        s2_again = self.client.post("/api/send-otp", json={"email": "farmer1@example.com", "role": "farmer"})
+        self.assertEqual(s2_again.status_code, 200)
+        self.assertFalse(s2_again.json()["is_new_user"])
+
+        # Expired OTP returns 400
+        s3 = self.client.post("/api/send-otp", json={"email": "user2@example.com", "role": "customer"})
+        code3 = s3.json()["dev_otp"]
+        main.OTP_STORE["user2@example.com"]["expires"] = datetime.now(timezone.utc) - timedelta(minutes=1)
+        exp = self.client.post("/api/verify-otp", json={"email": "user2@example.com", "otp": code3})
+        self.assertEqual(exp.status_code, 400)
+
+    def test_register_and_duplicate_check(self):
+        r1 = self.client.post(
+            "/api/register",
+            json={
+                "name": "Sita Devi",
+                "email": "sita@example.com",
+                "phone": "9876543210",
+                "password": "secret123",
+                "role": "farmer",
+            },
+        )
+        self.assertEqual(r1.status_code, 200)
+        self.assertIn("token", r1.json())
+        self.assertEqual(r1.json()["user"]["role"], "farmer")
+
+        dup = self.client.post(
+            "/api/register",
+            json={
+                "name": "Sita Devi",
+                "email": "sita@example.com",
+                "password": "secret123",
+                "role": "farmer",
+            },
+        )
+        self.assertEqual(dup.status_code, 409)
+
+        # Check email status before & after registration
+        chk_new = self.client.post("/api/auth/check-email", json={"email": "brandnew@example.com"})
+        self.assertEqual(chk_new.status_code, 200)
+        self.assertFalse(chk_new.json()["exists"])
+
+        chk_existing = self.client.post("/api/auth/check-email", json={"email": "sita@example.com"})
+        self.assertEqual(chk_existing.status_code, 200)
+        self.assertTrue(chk_existing.json()["exists"])
+        self.assertTrue(chk_existing.json()["has_password"])
+
+        # Unregistered email attempting password login gets 404 prompting Create Account
+        unreg = self.client.post(
+            "/api/password-login",
+            json={"email": "brandnew@example.com", "password": "secret123", "role": "customer"},
+        )
+        self.assertEqual(unreg.status_code, 404)
+
+        # Referral system: validate Sita's code and award +15 new user / +25 referrer Krishi Cash
+        ref_code = r1.json()["user"]["referral_code"]
+        self.assertTrue(ref_code.startswith("KS-"))
+        chk_ref = self.client.get(f"/api/referral/validate?code={ref_code}")
+        self.assertEqual(chk_ref.status_code, 200)
+        self.assertTrue(chk_ref.json()["valid"])
+
+        friend = self.client.post(
+            "/api/register",
+            json={
+                "name": "Gita Kumari",
+                "email": "gita_ref@example.com",
+                "password": "secret123",
+                "role": "customer",
+                "referral_code": ref_code,
+            },
+        )
+        self.assertEqual(friend.status_code, 200)
+        self.assertIsNotNone(friend.json()["referral_applied"])
+        sita_prof = self.client.get("/api/user/profile", headers={"Authorization": f"Bearer {r1.json()['token']}"}).json()["profile"]
+        gita_prof = self.client.get("/api/user/profile", headers={"Authorization": f"Bearer {friend.json()['token']}"}).json()["profile"]
+        self.assertEqual(sita_prof["referral_count"], 1)
+        self.assertEqual(sita_prof["harit_credits"], 50.0)
+        self.assertEqual(gita_prof["harit_credits"], 40.0)
+
+    def test_email_otp_hides_dev_otp_when_sent(self):
+        with patch.object(main, "_send_html_email", return_value=True) as mock_mail:
+            res = self.client.post("/api/send-otp", json={"email": "live@example.com", "role": "customer"})
+            self.assertEqual(res.status_code, 200)
+            body = res.json()
+            self.assertNotIn("dev_otp", body)
+            self.assertIn("live@example.com", body["message"])
+            mock_mail.assert_called_once()
+
+    def _auth_header(self, email: str, role: str, name: str = "Test User") -> dict:
+        reg = self.client.post(
+            "/api/register",
+            json={"name": name, "email": email, "phone": "9876543210", "password": "pass1234", "role": role},
+        )
+        if reg.status_code == 409:
+            reg = self.client.post(
+                "/api/password-login",
+                json={"name": name, "email": email, "password": "pass1234", "role": role},
+            )
+        token = reg.json()["token"]
+        return {"Authorization": f"Bearer {token}"}
+
+    def test_order_stock_decrement_and_pdf(self):
+        # Unauthenticated checkout returns 401
+        unauth = self.client.post(
+            "/api/orders",
+            json={"listing_id": 1, "buyer_name": "Anita", "buyer_phone": "9876543210", "quantity_kg": 1},
+        )
+        self.assertEqual(unauth.status_code, 401)
+
+        headers = self._auth_header("anita@example.com", "customer", "Anita Devi")
+        r = self.client.post(
+            "/api/orders",
+            headers=headers,
+            json={
+                "listing_id": 1,
+                "buyer_name": "Anita Devi",
+                "buyer_email": "anita@example.com",
+                "buyer_phone": "9876543210",
+                "delivery_address": "Patna, Bihar",
+                "quantity_kg": 3,
+                "delivery_mode": "delivery",
+                "payment_method": "UPI",
+            },
+        )
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertEqual(body["order"]["delivery_address"], "Patna, Bihar")
+        self.assertEqual(body["remaining_kg"], 52.0)
+
+        pdf = main.generate_invoice_pdf_bytes(body["order"])
+        self.assertTrue(pdf.startswith(b"%PDF"))
+        self.assertGreater(len(pdf), 500)
+
+        # Overselling fails with 400
+        bad = self.client.post(
+            "/api/orders",
+            headers=headers,
+            json={
+                "listing_id": 1,
+                "buyer_name": "Anita Devi",
+                "buyer_phone": "9876543210",
+                "delivery_address": "Patna, Bihar",
+                "quantity_kg": 9999,
+                "delivery_mode": "delivery",
+                "payment_method": "UPI",
+            },
+        )
+        self.assertEqual(bad.status_code, 400)
+
+        # Deleting an earlier order must never cause an order_id collision on next order
+        r2 = self.client.post(
+            "/api/orders",
+            headers=headers,
+            json={
+                "listing_id": 1,
+                "buyer_name": "Ramesh",
+                "buyer_phone": "9876543210",
+                "delivery_mode": "pickup",
+                "payment_method": "COD",
+                "quantity_kg": 2,
+            },
+        )
+        self.assertEqual(r2.status_code, 200)
+        first_id = body["order"]["order_id"]
+        second_id = r2.json()["order"]["order_id"]
+        self.assertNotEqual(first_id, second_id)
+
+        with main.db._get_conn() as conn:
+            conn.execute("DELETE FROM orders WHERE order_id = ?", (first_id,))
+
+        r3 = self.client.post(
+            "/api/orders",
+            headers=headers,
+            json={
+                "listing_id": 1,
+                "buyer_name": "Sita",
+                "buyer_phone": "9876543210",
+                "delivery_mode": "pickup",
+                "payment_method": "Card",
+                "payment_detail": "Card ending 4242",
+                "quantity_kg": 1,
+            },
+        )
+        self.assertEqual(r3.status_code, 200)
+        self.assertNotEqual(r3.json()["order"]["order_id"], second_id)
+
+    def test_farmer_tools_and_support_tickets(self):
+        m = self.client.get("/api/mandi-comparison?crop=wheat&quantity_qtl=5")
+        self.assertEqual(m.status_code, 200)
+        self.assertIn("best_mandi", m.json())
+
+        cp = self.client.post(
+            "/api/crop-plan",
+            json={"soil_type": "clay", "land_acres": 2.0, "water_access": "drip", "climate": "Rabi"},
+        )
+        self.assertEqual(cp.status_code, 200)
+        self.assertIn("plan", cp.json())
+
+        st = self.client.post(
+            "/api/support-tickets",
+            json={
+                "name": "Ramesh",
+                "phone_or_email": "9876543210",
+                "category": "General",
+                "subject": "Test",
+                "description": "Need help",
+            },
+        )
+        self.assertEqual(st.status_code, 200)
+        self.assertTrue(st.json()["ticket_id"].startswith("KS-HELP-"))
+
+    def test_translate_and_multilingual_crop_plan(self):
+        import agents
+
+        # Clear cache so test is deterministic
+        agents._TRANSLATION_CACHE.clear()
+
+        # English passthrough returns identical list without calling LLM
+        en_res = self.client.post(
+            "/api/translate",
+            json={"language": "en", "texts": ["Organic Tomato", "Farmer"]},
+        )
+        self.assertEqual(en_res.status_code, 200)
+        self.assertEqual(en_res.json()["translations"], ["Organic Tomato", "Farmer"])
+
+        # Non-English batch translation uses invoke_with_fallback and caches results
+        class _DummyMsg:
+            content = '["जैविक टमाटर", "किसान"]'
+
+        with patch("agents.invoke_with_fallback", return_value=_DummyMsg()) as mock_llm:
+            hi_res = self.client.post(
+                "/api/translate",
+                json={"language": "hi", "texts": ["Organic Tomato", "Farmer"]},
+            )
+            self.assertEqual(hi_res.status_code, 200)
+            self.assertEqual(hi_res.json()["language"], "hi")
+            self.assertEqual(hi_res.json()["translations"], ["जैविक टमाटर", "किसान"])
+            self.assertEqual(mock_llm.call_count, 1)
+
+            # Second request hits _TRANSLATION_CACHE
+            hi_cached = self.client.post(
+                "/api/translate",
+                json={"language": "hi", "texts": ["Organic Tomato", "Farmer"]},
+            )
+            self.assertEqual(hi_cached.status_code, 200)
+            self.assertEqual(hi_cached.json()["translations"], ["जैविक टमाटर", "किसान"])
+            self.assertEqual(mock_llm.call_count, 1)
+
+        # Multilingual crop plan translates generated advisory when language != "en"
+        with patch("main.translate_texts_batch", return_value=["तमिल फसल योजना"]) as mock_tr:
+            cp_ta = self.client.post(
+                "/api/crop-plan",
+                json={"soil_type": "clay", "land_acres": 2.0, "water_access": "drip", "climate": "Rabi", "language": "ta"},
+            )
+            self.assertEqual(cp_ta.status_code, 200)
+            self.assertEqual(cp_ta.json()["plan"], "तमिल फसल योजना")
+            mock_tr.assert_called_once()
+
+    def test_voice_transcribe_and_tts(self):
+        # Empty audio payload should return 400
+        empty_res = self.client.post(
+            "/api/voice-transcribe",
+            files={"file": ("voice.webm", b"", "audio/webm")},
+            data={"language": "hi"},
+        )
+        self.assertEqual(empty_res.status_code, 400)
+
+        # Valid audio delegates to transcribe_audio_bytes with requested language
+        with patch("main.transcribe_audio_bytes", return_value="टमाटर का भाव क्या है?") as mock_stt:
+            ok_res = self.client.post(
+                "/api/voice-transcribe",
+                files={"file": ("voice.webm", b"FAKEWEBMBYTES", "audio/webm")},
+                data={"language": "hi"},
+            )
+            self.assertEqual(ok_res.status_code, 200)
+            self.assertEqual(ok_res.json()["text"], "टमाटर का भाव क्या है?")
+            self.assertEqual(ok_res.json()["language"], "hi")
+            mock_stt.assert_called_once()
+
+        # Empty TTS text returns 400
+        bad_tts = self.client.post("/api/tts", json={"text": "   ", "language": "hi"})
+        self.assertEqual(bad_tts.status_code, 400)
+
+        # Valid TTS returns audio/mpeg bytes
+        class _DummyTtsResp:
+            status_code = 200
+            content = b"ID3FAKEMPEG"
+
+        with patch("main.requests.get", return_value=_DummyTtsResp()) as mock_tts_get:
+            tts_ok = self.client.post("/api/tts", json={"text": "नमस्ते किसान भाई", "language": "hi"})
+            self.assertEqual(tts_ok.status_code, 200)
+            self.assertEqual(tts_ok.headers["content-type"], "audio/mpeg")
+            self.assertEqual(tts_ok.content, b"ID3FAKEMPEG")
+            mock_tts_get.assert_called_once()
+
+    def test_v4_cart_escrow_farmer_rfq_gear_chaupal_admin(self):
+        cust_hdr = self._auth_header("buyer4@example.com", "customer", "Riya Sen")
+        farmer_hdr = self._auth_header("farmer4@example.com", "farmer", "Kisan Ram")
+        admin_hdr = self._auth_header("admin4@example.com", "admin", "Platform Admin")
+
+        # Customer forbidden from farmer-only endpoints
+        self.assertEqual(
+            self.client.get("/api/farmer/ledger", headers=cust_hdr).status_code, 403
+        )
+        self.assertEqual(
+            self.client.get("/api/support-tickets", headers=cust_hdr).status_code, 403
+        )
+
+        # Multi-item Cart + Razorpay Sandbox Order + Checkout
+        self.assertEqual(self.client.post("/api/cart", headers=cust_hdr, json={"listing_id": 2, "quantity_kg": 2}).status_code, 200)
+        self.assertEqual(self.client.post("/api/cart", headers=cust_hdr, json={"listing_id": 3, "quantity_kg": 1}).status_code, 200)
+        pay_ord = self.client.post("/api/payments/create-order", headers=cust_hdr, json={"amount_inr": 150}).json()
+        self.assertIn("order_id", pay_ord)
+
+        chk = self.client.post(
+            "/api/cart/checkout",
+            headers=cust_hdr,
+            json={
+                "buyer_name": "Riya Sen",
+                "buyer_phone": "9876543210",
+                "delivery_address": "Salt Lake, Kolkata",
+                "delivery_mode": "delivery",
+                "delivery_slot": "Dawn Harvest (6 AM - 9 AM)",
+                "payment_method": "UPI",
+                "use_harit_credits": True,
+                "crate_return": True,
+                "razorpay_order_id": pay_ord["order_id"],
+                "razorpay_payment_id": "pay_test_123",
+            },
+        )
+        self.assertEqual(chk.status_code, 200)
+        ord_data = chk.json()["order"]
+        self.assertEqual(len(ord_data["items"]), 2)
+        self.assertEqual(ord_data["escrow_status"], "HELD")
+
+        # Public QR Traceability endpoint works
+        tr = self.client.get(f"/api/trace/{ord_data['order_id']}")
+        self.assertEqual(tr.status_code, 200)
+        self.assertEqual(tr.json()["trace"]["order_id"], ord_data["order_id"])
+
+        # Farmer updates tracking, emails OTP to buyer, & settles Escrow via buyer delivery OTP
+        with patch.object(main, "_send_html_email", return_value=True) as mock_otp_mail:
+            st_upd = self.client.patch(
+                f"/api/orders/{ord_data['order_id']}/status",
+                headers=farmer_hdr,
+                json={"stage": "packed"},
+            )
+            self.assertEqual(st_upd.status_code, 200)
+            self.assertNotIn("delivery_otp", st_upd.json()["order"])
+            self.assertEqual(st_upd.json()["recipient"], "buyer4@example.com")
+            otp_recipients = [call.args[0] for call in mock_otp_mail.call_args_list]
+            self.assertIn("buyer4@example.com", otp_recipients)
+            self.assertIn("krishisarthii@gmail.com", otp_recipients)
+        otp_ok = self.client.post(
+            f"/api/orders/{ord_data['order_id']}/verify-delivery",
+            headers=farmer_hdr,
+            json={"otp": ord_data["delivery_otp"]},
+        )
+        self.assertEqual(otp_ok.status_code, 200)
+        self.assertEqual(otp_ok.json()["order"]["escrow_status"], "RELEASED")
+
+        # Farmer creates listing, updates it, gets ledger PDF, bids on RFQ, books gear
+        lst = self.client.post(
+            "/api/listings",
+            headers=farmer_hdr,
+            json={"farmer": "Kisan Ram", "crop": "Organic Peas", "price_per_kg": 45, "quantity_kg": 40, "location": "Patna, Bihar", "organic": True},
+        )
+        self.assertEqual(lst.status_code, 200)
+        lid = lst.json()["listing"]["id"]
+        self.assertEqual(self.client.patch(f"/api/listings/{lid}", headers=farmer_hdr, json={"price_per_kg": 48, "paused": False}).status_code, 200)
+
+        ledger_pdf = self.client.get("/api/farmer/ledger/pdf", headers=farmer_hdr)
+        self.assertEqual(ledger_pdf.status_code, 200)
+        self.assertTrue(ledger_pdf.content.startswith(b"%PDF"))
+
+        # Weather & Mandi Trends & Schemes Calendar
+        self.assertEqual(self.client.get("/api/mandi-trends?crop=wheat").status_code, 200)
+        self.assertEqual(self.client.get("/api/schemes/calendar").status_code, 200)
+        self.assertEqual(self.client.get("/api/weather?location=Madhepura").status_code, 200)
+
+        # RFQ, Gear Rental, Chaupal, Reviews, Wishlist, Subscriptions & Admin
+        rfq = self.client.post("/api/rfqs", headers=cust_hdr, json={"crop": "Tomato", "quantity_kg": 100, "delivery_city": "Patna", "max_price_per_kg": 30}).json()["rfq"]
+        bid = self.client.post(f"/api/rfqs/{rfq['id']}/bids", headers=farmer_hdr, json={"price_per_kg": 27, "delivery_days": 1}).json()["bid"]
+        self.assertEqual(self.client.post(f"/api/rfqs/{rfq['id']}/accept/{bid['id']}", headers=cust_hdr).json()["rfq"]["status"], "awarded")
+
+        gear = self.client.get("/api/gear-rentals").json()["gear"]
+        self.assertGreater(len(gear), 0)
+        self.assertEqual(self.client.post(f"/api/gear-rentals/{gear[0]['id']}/book", headers=farmer_hdr, json={"start_date": "2026-12-20", "days": 2}).status_code, 200)
+
+        post = self.client.post("/api/chaupal", headers=farmer_hdr, json={"title": "Test Tip", "content": "Use Neem Cake", "language": "hi"}).json()["post"]
+        self.assertEqual(self.client.post(f"/api/chaupal/{post['id']}/reply", headers=cust_hdr, json={"content": "Helpful!", "language": "en"}).status_code, 200)
+
+        self.assertEqual(self.client.post("/api/reviews", headers=cust_hdr, json={"order_id": ord_data["order_id"], "listing_id": 2, "rating": 5, "comment": "Super fresh"}).status_code, 200)
+        self.assertEqual(self.client.post("/api/wishlist/toggle", headers=cust_hdr, json={"listing_id": 2}).json()["saved"], True)
+        self.assertEqual(self.client.post("/api/subscriptions", headers=cust_hdr, json={"title": "Weekly Box", "items": [{"crop": "Tomato", "qty": 2}], "total_per_cycle": 120}).status_code, 200)
+
+        # User Account Profile Update (My Account)
+        prof_upd = self.client.put(
+            "/api/user/profile",
+            headers=cust_hdr,
+            json={"name": "Riya Sen Updated", "phone": "9998887776", "farm_location": "Salt Lake, Kolkata", "upi_payout_id": "riya@ybl"},
+        )
+        self.assertEqual(prof_upd.status_code, 200)
+        self.assertEqual(prof_upd.json()["profile"]["name"], "Riya Sen Updated")
+        self.assertEqual(prof_upd.json()["profile"]["upi_payout_id"], "riya@ybl")
+
+        # Admin KYC & Overview
+        self.assertEqual(self.client.get("/api/admin/overview", headers=admin_hdr).status_code, 200)
+        self.assertEqual(self.client.patch("/api/admin/users/farmer4@example.com/verify", headers=admin_hdr, json={"kyc_status": "verified"}).json()["user"]["kyc_status"], "verified")
+
+        # Admin Ticket Resolution notifies customer email + krishisarthii@gmail.com admin log
+        tk_res = self.client.post(
+            "/api/support-tickets",
+            json={"name": "Anand", "phone_or_email": "anand@example.com", "category": "General", "subject": "Order help", "description": "Testing"},
+        ).json()
+        with patch.object(main, "_send_html_email", return_value=True) as mock_mail:
+            upd = self.client.patch(
+                f"/api/admin/tickets/{tk_res['ticket_id']}",
+                headers=admin_hdr,
+                json={"status": "Resolved", "admin_note": "Issue resolved cleanly."},
+            )
+            self.assertEqual(upd.status_code, 200)
+            self.assertEqual(upd.json()["ticket"]["status"], "Resolved")
+            self.assertEqual(upd.json()["recipient"], "anand@example.com")
+            sent_recipients = [call.args[0] for call in mock_mail.call_args_list]
+            self.assertIn("anand@example.com", sent_recipients)
+            self.assertIn("krishisarthii@gmail.com", sent_recipients)
+
+        # Cleanup created test listing via DELETE
+        self.assertEqual(self.client.delete(f"/api/listings/{lid}", headers=farmer_hdr).status_code, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

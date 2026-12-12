@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450">
+  <rect width="800" height="450" fill="#FFFBEB"/>
+  <circle cx="400" cy="205" r="125" fill="#B45309" opacity="0.08"/>
+  
+        <path d="M310 245 Q400 155 490 245 Z" fill="#FDE68A" stroke="#B45309" stroke-width="4"/>
+        <ellipse cx="400" cy="245" rx="95" ry="18" fill="#D97706"/>
+    
+  <text x="400" y="330" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="800" font-size="26" fill="#1A1F1C">Roasted Chana Sattu Flour</text>
+  <text x="400" y="362" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="600" font-size="15" fill="#B45309">Traditional Stone-Ground Gram</text>
+</svg>

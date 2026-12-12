@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450">
+  <rect width="800" height="450" fill="#FEFCE8"/>
+  <circle cx="400" cy="205" r="125" fill="#65A30D" opacity="0.08"/>
+  
+        <ellipse cx="400" cy="225" rx="115" ry="42" fill="#CA8A04"/>
+        <ellipse cx="360" cy="205" rx="16" ry="12" fill="#FDE047" stroke="#A16207" stroke-width="2"/>
+        <ellipse cx="395" cy="198" rx="16" ry="12" fill="#FEF08A" stroke="#A16207" stroke-width="2"/>
+        <ellipse cx="432" cy="204" rx="16" ry="12" fill="#FDE047" stroke="#A16207" stroke-width="2"/>
+        <ellipse cx="380" cy="222" rx="16" ry="12" fill="#FEF08A" stroke="#A16207" stroke-width="2"/>
+        <ellipse cx="418" cy="222" rx="16" ry="12" fill="#FDE047" stroke="#A16207" stroke-width="2"/>
+    
+  <text x="400" y="330" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="800" font-size="26" fill="#1A1F1C">Golden Soyabean Grain</text>
+  <text x="400" y="362" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="600" font-size="15" fill="#65A30D">High-Protein Oilseed Crop</text>
+</svg>

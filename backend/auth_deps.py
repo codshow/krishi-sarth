@@ -1,0 +1,109 @@
+import os
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+import jwt
+from fastapi import Depends, HTTPException, Request
+
+JWT_SECRET = os.getenv("JWT_SECRET", "dev-krishi-sarthi-secret-change-me")
+
+
+def issue_token(user: dict) -> str:
+    """Create a 7-day signed HS256 JWT token for an authenticated user."""
+    payload = {
+        "sub": user.get("email") or user.get("phone") or user.get("name", "user"),
+        "email": (user.get("email") or "").strip().lower(),
+        "phone": user.get("phone", ""),
+        "role": user.get("role", "customer"),
+        "name": user.get("name", ""),
+        "exp": datetime.now(timezone.utc) + timedelta(days=7),
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm="HS256")
+
+
+def decode_token(token: str) -> dict:
+    try:
+        return jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Session expired. Please sign in again.")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid authentication token.")
+
+
+def _extract_bearer(request: Request) -> Optional[str]:
+    auth = request.headers.get("Authorization", "")
+    if not auth:
+        return None
+    parts = auth.split(" ", 1)
+    if len(parts) == 2 and parts[0].lower() == "bearer" and parts[1].strip():
+        return parts[1].strip()
+    return None
+
+
+def get_optional_user(request: Request) -> Optional[dict]:
+    token = _extract_bearer(request)
+    if not token:
+        return None
+    return decode_token(token)
+
+
+def get_current_user(request: Request) -> dict:
+    token = _extract_bearer(request)
+    if not token:
+        raise HTTPException(status_code=401, detail="Authentication required. Please sign in.")
+    return decode_token(token)
+
+
+def require_roles(*allowed_roles: str):
+    allowed = {r.lower() for r in allowed_roles}
+
+    def _checker(user: dict = Depends(get_current_user)) -> dict:
+        role = (user.get("role") or "customer").lower()
+        if role not in allowed:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Requires role: {', '.join(sorted(allowed))}. Current role: {role}.",
+            )
+        return user
+
+    return _checker
+
+
+class InMemoryRateLimiter:
+    """Thread-safe sliding window rate limiter keyed by bucket + client IP."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._hits: dict[str, list[float]] = {}
+
+    def check(self, key: str, max_requests: int, window_seconds: int) -> None:
+        if os.getenv("KRISHI_DISABLE_RATE_LIMIT") == "1":
+            return
+        now = time.monotonic()
+        cutoff = now - window_seconds
+        with self._lock:
+            recent = [ts for ts in self._hits.get(key, []) if ts > cutoff]
+            if len(recent) >= max_requests:
+                raise HTTPException(
+                    status_code=429,
+                    detail="Too many requests. Please wait a few seconds and retry.",
+                )
+            recent.append(now)
+            self._hits[key] = recent
+
+    def reset(self) -> None:
+        with self._lock:
+            self._hits.clear()
+
+
+limiter = InMemoryRateLimiter()
+
+
+def rate_limit(bucket: str, max_requests: int = 30, window_seconds: int = 60):
+    def _dep(request: Request) -> None:
+        client_ip = request.client.host if request.client else "local"
+        limiter.check(f"{bucket}:{client_ip}", max_requests=max_requests, window_seconds=window_seconds)
+
+    return _dep

@@ -1,0 +1,36 @@
+# Environment & secret files (all folders & variants)
+.env
+.env.*
+*.env
+*.env.*
+!**/.env.example
+*.pem
+*.key
+*service-account*.json
+*client_secret*.json
+
+# Local SQLite database & WAL/SHM journal files
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Python & Node build/runtime caches
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+frontend/dist/
+.vite/
+.vercel/
+*.log
+.DS_Store
+
+# Local backups & scratch archives
+*.bak
+*.bak_*
+*.backup_*
+_archive/

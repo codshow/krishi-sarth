@@ -1,0 +1,834 @@
+import hashlib
+import hmac
+import os
+import random
+import sqlite3
+import threading
+from datetime import datetime, timezone
+from typing import Callable, Optional
+
+_DB_PATH = os.getenv("KRISHI_DB_PATH", os.path.join(os.path.dirname(__file__), "krishi_sarthi.db"))
+_LOCK = threading.RLock()
+_CONN: Optional[sqlite3.Connection] = None
+
+
+def _get_conn() -> sqlite3.Connection:
+    global _CONN
+    if _CONN is None:
+        _CONN = sqlite3.connect(_DB_PATH, check_same_thread=False)
+        _CONN.row_factory = sqlite3.Row
+        _CONN.execute("PRAGMA journal_mode=WAL;")
+    return _CONN
+
+
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, definition: str) -> None:
+    cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+
+def _next_order_num(conn: sqlite3.Connection) -> int:
+    max_num_row = conn.execute(
+        "SELECT COALESCE(MAX(CAST(REPLACE(order_id, 'KS-ORD-', '') AS INTEGER)), 1000) "
+        "FROM orders WHERE order_id LIKE 'KS-ORD-%'"
+    ).fetchone()
+    return max(1001, int(max_num_row[0] or 1000) + 1)
+
+
+def init_db(seed_listings: list) -> None:
+    """Create SQLite tables and seed initial listings if the table is empty."""
+    with _LOCK:
+        conn = _get_conn()
+        with conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS listings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    farmer TEXT NOT NULL,
+                    crop TEXT NOT NULL,
+                    price_per_kg REAL NOT NULL,
+                    quantity_kg REAL NOT NULL,
+                    location TEXT NOT NULL,
+                    distance_km REAL NOT NULL DEFAULT 10.0,
+                    organic INTEGER NOT NULL DEFAULT 1,
+                    image_url TEXT DEFAULT ''
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS orders (
+                    order_id TEXT PRIMARY KEY,
+                    listing_id INTEGER NOT NULL,
+                    ordered_at TEXT NOT NULL,
+                    txn_ref TEXT NOT NULL,
+                    crop TEXT NOT NULL,
+                    image_url TEXT DEFAULT '',
+                    farmer TEXT NOT NULL,
+                    farm_location TEXT NOT NULL,
+                    buyer_name TEXT NOT NULL,
+                    buyer_email TEXT DEFAULT '',
+                    buyer_phone TEXT NOT NULL,
+                    buyer_address TEXT NOT NULL,
+                    delivery_address TEXT NOT NULL,
+                    quantity_kg REAL NOT NULL,
+                    price_per_kg REAL NOT NULL,
+                    crop_total REAL NOT NULL,
+                    crop_subtotal REAL NOT NULL,
+                    delivery_mode TEXT NOT NULL,
+                    logistics_partner TEXT NOT NULL,
+                    tracking_id TEXT NOT NULL,
+                    delivery_fee REAL NOT NULL,
+                    grand_total REAL NOT NULL,
+                    customer_savings REAL NOT NULL,
+                    payment_method TEXT NOT NULL,
+                    payment_detail TEXT DEFAULT '',
+                    payment_status TEXT NOT NULL,
+                    order_status TEXT NOT NULL,
+                    email_sent INTEGER NOT NULL DEFAULT 0
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS users (
+                    email TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    phone TEXT DEFAULT '',
+                    role TEXT NOT NULL DEFAULT 'customer',
+                    password_hash TEXT DEFAULT '',
+                    provider TEXT DEFAULT 'password',
+                    farm_location TEXT DEFAULT '',
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS support_tickets (
+                    ticket_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    contact TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    subject TEXT DEFAULT '',
+                    description TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            # Idempotent schema extensions for V4.0 features
+            _ensure_column(conn, "listings", "owner_email", "TEXT DEFAULT ''")
+            _ensure_column(conn, "listings", "paused", "INTEGER NOT NULL DEFAULT 0")
+            _ensure_column(conn, "listings", "harvested_at", "TEXT DEFAULT 'Harvested Today • 5:30 AM'")
+            _ensure_column(conn, "listings", "bio_inputs", "TEXT DEFAULT 'Vermicompost + Jeevamrit + Neem Cake'")
+            _ensure_column(conn, "listings", "rating_avg", "REAL NOT NULL DEFAULT 4.8")
+            _ensure_column(conn, "listings", "rating_count", "INTEGER NOT NULL DEFAULT 12")
+
+            _ensure_column(conn, "orders", "delivery_slot", "TEXT DEFAULT 'Dawn Harvest (6 AM - 9 AM)'")
+            _ensure_column(conn, "orders", "delivery_otp", "TEXT DEFAULT ''")
+            _ensure_column(conn, "orders", "escrow_status", "TEXT DEFAULT 'HELD'")
+            _ensure_column(conn, "orders", "tracking_stage", "TEXT DEFAULT 'confirmed'")
+            _ensure_column(conn, "orders", "food_miles_saved_km", "REAL NOT NULL DEFAULT 18.0")
+            _ensure_column(conn, "orders", "harit_credits_used", "REAL NOT NULL DEFAULT 0.0")
+            _ensure_column(conn, "orders", "harit_credits_earned", "REAL NOT NULL DEFAULT 5.0")
+            _ensure_column(conn, "orders", "crate_return", "INTEGER NOT NULL DEFAULT 0")
+            _ensure_column(conn, "orders", "razorpay_order_id", "TEXT DEFAULT ''")
+            _ensure_column(conn, "orders", "razorpay_payment_id", "TEXT DEFAULT ''")
+            missing_otp_rows = conn.execute(
+                "SELECT order_id FROM orders WHERE COALESCE(delivery_otp, '') = ''"
+            ).fetchall()
+            for r in missing_otp_rows:
+                conn.execute(
+                    "UPDATE orders SET delivery_otp = ? WHERE order_id = ?",
+                    (f"{random.randint(1000, 9999)}", r["order_id"]),
+                )
+
+            _ensure_column(conn, "users", "kyc_status", "TEXT DEFAULT 'unverified'")
+            _ensure_column(conn, "users", "organic_cert_id", "TEXT DEFAULT ''")
+            _ensure_column(conn, "users", "fpo_name", "TEXT DEFAULT ''")
+            _ensure_column(conn, "users", "upi_payout_id", "TEXT DEFAULT ''")
+            _ensure_column(conn, "users", "harit_credits", "REAL NOT NULL DEFAULT 25.0")
+            _ensure_column(conn, "users", "referral_code", "TEXT DEFAULT ''")
+            _ensure_column(conn, "users", "referred_by", "TEXT DEFAULT ''")
+            _ensure_column(conn, "users", "referral_count", "INTEGER NOT NULL DEFAULT 0")
+
+            missing_ref_rows = conn.execute(
+                "SELECT email, name FROM users WHERE COALESCE(referral_code, '') = ''"
+            ).fetchall()
+            for r in missing_ref_rows:
+                conn.execute(
+                    "UPDATE users SET referral_code = ? WHERE email = ?",
+                    (_make_referral_code(r["email"], r["name"]), r["email"]),
+                )
+
+            _ensure_column(conn, "support_tickets", "status", "TEXT NOT NULL DEFAULT 'Open'")
+            _ensure_column(conn, "support_tickets", "admin_note", "TEXT DEFAULT ''")
+            _ensure_column(conn, "support_tickets", "updated_at", "TEXT DEFAULT ''")
+
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS cart_items (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_email TEXT NOT NULL,
+                    listing_id INTEGER NOT NULL,
+                    quantity_kg REAL NOT NULL,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(user_email, listing_id)
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS order_items (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    order_id TEXT NOT NULL,
+                    listing_id INTEGER NOT NULL,
+                    crop TEXT NOT NULL,
+                    farmer TEXT NOT NULL,
+                    farm_location TEXT NOT NULL,
+                    price_per_kg REAL NOT NULL,
+                    quantity_kg REAL NOT NULL,
+                    subtotal REAL NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS reviews (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    order_id TEXT NOT NULL,
+                    listing_id INTEGER NOT NULL,
+                    user_email TEXT NOT NULL,
+                    user_name TEXT NOT NULL,
+                    rating INTEGER NOT NULL,
+                    comment TEXT DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    UNIQUE(order_id, listing_id, user_email)
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS wishlists (
+                    user_email TEXT NOT NULL,
+                    listing_id INTEGER NOT NULL,
+                    target_price_kg REAL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (user_email, listing_id)
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS subscriptions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_email TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    items_json TEXT NOT NULL,
+                    frequency TEXT NOT NULL DEFAULT 'weekly',
+                    delivery_slot TEXT NOT NULL DEFAULT 'Dawn Harvest (6 AM - 9 AM)',
+                    total_per_cycle REAL NOT NULL DEFAULT 0,
+                    status TEXT NOT NULL DEFAULT 'active',
+                    next_delivery_date TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS rfqs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    buyer_email TEXT NOT NULL,
+                    buyer_name TEXT NOT NULL,
+                    crop TEXT NOT NULL,
+                    quantity_kg REAL NOT NULL,
+                    frequency TEXT NOT NULL DEFAULT 'weekly',
+                    delivery_city TEXT NOT NULL,
+                    max_price_per_kg REAL NOT NULL DEFAULT 0,
+                    notes TEXT DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'open',
+                    accepted_bid_id INTEGER,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS rfq_bids (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    rfq_id INTEGER NOT NULL,
+                    farmer_email TEXT NOT NULL,
+                    farmer_name TEXT NOT NULL,
+                    price_per_kg REAL NOT NULL,
+                    delivery_days INTEGER NOT NULL DEFAULT 2,
+                    note TEXT DEFAULT '',
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS gear_rentals (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    owner_email TEXT NOT NULL DEFAULT '',
+                    owner_name TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    location TEXT NOT NULL,
+                    rate_per_day REAL NOT NULL,
+                    available INTEGER NOT NULL DEFAULT 1,
+                    specs TEXT DEFAULT '',
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS gear_bookings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    gear_id INTEGER NOT NULL,
+                    renter_email TEXT NOT NULL,
+                    renter_name TEXT NOT NULL,
+                    start_date TEXT NOT NULL,
+                    days INTEGER NOT NULL DEFAULT 1,
+                    total_cost REAL NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'confirmed',
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS chaupal_posts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    author_email TEXT NOT NULL,
+                    author_name TEXT NOT NULL,
+                    author_role TEXT NOT NULL DEFAULT 'farmer',
+                    language TEXT NOT NULL DEFAULT 'hi',
+                    title TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    audio_hint TEXT DEFAULT '',
+                    likes INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS chaupal_replies (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    post_id INTEGER NOT NULL,
+                    author_email TEXT NOT NULL,
+                    author_name TEXT NOT NULL,
+                    author_role TEXT NOT NULL DEFAULT 'farmer',
+                    language TEXT NOT NULL DEFAULT 'hi',
+                    content TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS iot_telemetry (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    farmer_email TEXT NOT NULL,
+                    plot_name TEXT NOT NULL DEFAULT 'Plot A - Organic Vegetable Block',
+                    soil_moisture_pct REAL NOT NULL,
+                    soil_ph REAL NOT NULL,
+                    temp_c REAL NOT NULL,
+                    humidity_pct REAL NOT NULL,
+                    drip_valve_on INTEGER NOT NULL DEFAULT 0,
+                    recorded_at TEXT NOT NULL
+                )
+                """
+            )
+            if seed_listings:
+                existing_ids = {r[0] for r in conn.execute("SELECT id FROM listings").fetchall()}
+                missing_seeds = [item for item in seed_listings if item["id"] not in existing_ids]
+                if missing_seeds:
+                    conn.executemany(
+                        """
+                        INSERT INTO listings (id, farmer, crop, price_per_kg, quantity_kg, location, distance_km, organic, image_url, bio_inputs, harvested_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        [
+                            (
+                                item["id"],
+                                item["farmer"],
+                                item["crop"],
+                                float(item["price_per_kg"]),
+                                float(item["quantity_kg"]),
+                                item["location"],
+                                float(item.get("distance_km", 10.0)),
+                                1 if item.get("organic", True) else 0,
+                                item.get("image_url", ""),
+                                item.get("bio_inputs", "Vermicompost + Jeevamrit + Neem Cake"),
+                                item.get("harvested_at", "Harvested Today • Morning Lot"),
+                            )
+                            for item in missing_seeds
+                        ],
+                    )
+                seed_img_map = {item["id"]: item.get("image_url", "") for item in seed_listings if item.get("image_url")}
+                bad_urls = (
+                    "https://images.unsplash.com/photo-1587049352846-4a222e784d38?auto=format&fit=crop&w=800&q=80",
+                    "https://images.unsplash.com/photo-1596097635121-14b63b7a0c19?auto=format&fit=crop&w=800&q=80",
+                    "https://images.unsplash.com/photo-1582515073490-39981397c445?auto=format&fit=crop&w=800&q=80",
+                    "https://images.unsplash.com/photo-1615485290382-441e4d049cb5?auto=format&fit=crop&w=800&q=80",
+                    "https://images.unsplash.com/photo-1615485500704-8e990f9900f7?auto=format&fit=crop&w=800&q=80",
+                    "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=800&q=80",
+                    "https://images.unsplash.com/photo-1515543904379-3d757afe72e4?auto=format&fit=crop&w=800&q=80",
+                    "https://imgs.search.brave.com/3pIvBGxEsmF0aenB1P_Ch0feSkJwC8kUxvQ-3XA3t1E/rs:fit:860:0:0:0/g:ce/aHR0cHM6Ly9iaW9l/bmdpbmVlci5vcmcv/d3AtY29udGVudC91/cGxvYWRzLzIwMjYv/MDgvUHVzYS1NdXN0/YXJkLTM3LVRhcmdl/dHMtQm9sZC1TZWVk/cy1hbmQtVGltZWx5/LUlycmlnYXRlZC1T/b3dpbmcucG5n",
+                )
+                bad_rows = conn.execute(
+                    f"SELECT id FROM listings WHERE image_url IN ({','.join('?' * len(bad_urls))})",
+                    bad_urls,
+                ).fetchall()
+                for br in bad_rows:
+                    new_u = seed_img_map.get(br["id"])
+                    if new_u:
+                        conn.execute("UPDATE listings SET image_url = ? WHERE id = ?", (new_u, br["id"]))
+
+
+def _row_to_listing(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    d["organic"] = bool(d["organic"])
+    d["paused"] = bool(d.get("paused", 0))
+    return d
+
+
+def get_listings(organic_only: bool = False, include_paused: bool = False) -> list:
+    with _LOCK:
+        conn = _get_conn()
+        clauses = []
+        if organic_only:
+            clauses.append("organic = 1")
+        if not include_paused:
+            clauses.append("COALESCE(paused, 0) = 0")
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = f"SELECT * FROM listings {where_sql} ORDER BY id ASC"
+        return [_row_to_listing(r) for r in conn.execute(sql).fetchall()]
+
+
+def insert_listing(item: dict) -> dict:
+    with _LOCK:
+        conn = _get_conn()
+        with conn:
+            cur = conn.execute(
+                """
+                INSERT INTO listings (farmer, crop, price_per_kg, quantity_kg, location, distance_km, organic, image_url, owner_email, bio_inputs, harvested_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    item["farmer"],
+                    item["crop"],
+                    float(item["price_per_kg"]),
+                    float(item["quantity_kg"]),
+                    item["location"],
+                    float(item.get("distance_km", 10.0)),
+                    1 if item.get("organic", True) else 0,
+                    item.get("image_url", ""),
+                    (item.get("owner_email") or "").strip().lower(),
+                    item.get("bio_inputs", "Vermicompost + Jeevamrit + Neem Cake"),
+                    item.get("harvested_at", "Harvested Today • Fresh Lot"),
+                ),
+            )
+            row = conn.execute("SELECT * FROM listings WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return _row_to_listing(row)
+
+
+def decrement_stock_and_insert_order(
+    listing_id: int, qty: float, build_order_fn: Callable[[dict, int], dict]
+) -> tuple[dict, float]:
+    with _LOCK:
+        conn = _get_conn()
+        with conn:
+            row = conn.execute("SELECT * FROM listings WHERE id = ?", (listing_id,)).fetchone()
+            if not row:
+                raise LookupError("Listing not found")
+            if int(row["paused"] or 0) == 1:
+                raise ValueError("This harvest listing is currently paused by the farmer.")
+            avail = float(row["quantity_kg"])
+            if qty <= 0 or qty > avail:
+                raise ValueError(f"Quantity must be between 1 and {avail} kg")
+
+            cur = conn.execute(
+                "UPDATE listings SET quantity_kg = round(quantity_kg - ?, 2) WHERE id = ? AND quantity_kg >= ?",
+                (qty, listing_id, qty),
+            )
+            if cur.rowcount != 1:
+                raise ValueError("Insufficient stock available")
+
+            remaining_kg = round(avail - qty, 2)
+            next_num = _next_order_num(conn)
+            new_order = build_order_fn(_row_to_listing(row), next_num)
+
+            conn.execute(
+                """
+                INSERT INTO orders (
+                    order_id, listing_id, ordered_at, txn_ref, crop, image_url, farmer, farm_location,
+                    buyer_name, buyer_email, buyer_phone, buyer_address, delivery_address,
+                    quantity_kg, price_per_kg, crop_total, crop_subtotal, delivery_mode,
+                    logistics_partner, tracking_id, delivery_fee, grand_total, customer_savings,
+                    payment_method, payment_detail, payment_status, order_status, email_sent,
+                    delivery_slot, delivery_otp, escrow_status, tracking_stage, food_miles_saved_km,
+                    harit_credits_used, harit_credits_earned, crate_return, razorpay_order_id, razorpay_payment_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    new_order["order_id"],
+                    listing_id,
+                    new_order["ordered_at"],
+                    new_order["txn_ref"],
+                    new_order["crop"],
+                    new_order.get("image_url", ""),
+                    new_order["farmer"],
+                    new_order["farm_location"],
+                    new_order["buyer_name"],
+                    new_order["buyer_email"],
+                    new_order["buyer_phone"],
+                    new_order["buyer_address"],
+                    new_order["delivery_address"],
+                    new_order["quantity_kg"],
+                    new_order["price_per_kg"],
+                    new_order["crop_total"],
+                    new_order["crop_subtotal"],
+                    new_order["delivery_mode"],
+                    new_order["logistics_partner"],
+                    new_order["tracking_id"],
+                    new_order["delivery_fee"],
+                    new_order["grand_total"],
+                    new_order["customer_savings"],
+                    new_order["payment_method"],
+                    new_order.get("payment_detail", ""),
+                    new_order["payment_status"],
+                    new_order["order_status"],
+                    1 if new_order.get("email_sent") else 0,
+                    new_order.get("delivery_slot", "Dawn Harvest (6 AM - 9 AM)"),
+                    new_order.get("delivery_otp", ""),
+                    new_order.get("escrow_status", "HELD"),
+                    new_order.get("tracking_stage", "confirmed"),
+                    float(new_order.get("food_miles_saved_km", 18.0)),
+                    float(new_order.get("harit_credits_used", 0.0)),
+                    float(new_order.get("harit_credits_earned", 5.0)),
+                    1 if new_order.get("crate_return") else 0,
+                    new_order.get("razorpay_order_id", ""),
+                    new_order.get("razorpay_payment_id", ""),
+                ),
+            )
+            conn.execute(
+                """
+                INSERT INTO order_items (
+                    order_id, listing_id, crop, farmer, farm_location, price_per_kg, quantity_kg, subtotal
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    new_order["order_id"],
+                    listing_id,
+                    new_order["crop"],
+                    new_order["farmer"],
+                    new_order["farm_location"],
+                    new_order["price_per_kg"],
+                    new_order["quantity_kg"],
+                    new_order["crop_total"],
+                ),
+            )
+            buyer_em = (new_order.get("buyer_email") or "").strip().lower()
+            if buyer_em:
+                used = float(new_order.get("harit_credits_used", 0.0))
+                earned = float(new_order.get("harit_credits_earned", 5.0))
+                conn.execute(
+                    "UPDATE users SET harit_credits = MAX(0, COALESCE(harit_credits, 25) - ? + ?) WHERE email = ?",
+                    (used, earned, buyer_em),
+                )
+            return new_order, remaining_kg
+
+
+def get_orders(email: str = "") -> list:
+    with _LOCK:
+        conn = _get_conn()
+        target = (email or "").strip().lower()
+        if target:
+            rows = conn.execute(
+                "SELECT * FROM orders WHERE lower(buyer_email) = ? ORDER BY rowid DESC", (target,)
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM orders ORDER BY rowid DESC").fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["email_sent"] = bool(d["email_sent"])
+            d["crate_return"] = bool(d.get("crate_return", 0))
+            items = [
+                dict(ir)
+                for ir in conn.execute(
+                    "SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC", (d["order_id"],)
+                ).fetchall()
+            ]
+            d["items"] = items or [
+                {
+                    "listing_id": d["listing_id"],
+                    "crop": d["crop"],
+                    "farmer": d["farmer"],
+                    "farm_location": d["farm_location"],
+                    "price_per_kg": d["price_per_kg"],
+                    "quantity_kg": d["quantity_kg"],
+                    "subtotal": d["crop_subtotal"],
+                }
+            ]
+            out.append(d)
+        return out
+
+
+def _hash_password(password: str, salt_hex: Optional[str] = None) -> str:
+    salt = bytes.fromhex(salt_hex) if salt_hex else os.urandom(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 100_000)
+    return f"{salt.hex()}${digest.hex()}"
+
+
+def user_exists(email: str) -> bool:
+    email_clean = (email or "").strip().lower()
+    if not email_clean:
+        return False
+    with _LOCK:
+        row = _get_conn().execute("SELECT 1 FROM users WHERE email = ?", (email_clean,)).fetchone()
+        return row is not None
+
+
+def get_user_basic(email: str) -> Optional[dict]:
+    email_clean = (email or "").strip().lower()
+    if not email_clean:
+        return None
+    with _LOCK:
+        row = _get_conn().execute(
+            "SELECT email, name, phone, role, provider, farm_location, password_hash FROM users WHERE email = ?",
+            (email_clean,),
+        ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["has_password"] = bool(d.pop("password_hash", ""))
+        return d
+
+
+def verify_password_user(email: str, password: str, role: str) -> dict:
+    email_clean = email.strip().lower()
+    with _LOCK:
+        conn = _get_conn()
+        with conn:
+            existing = conn.execute("SELECT * FROM users WHERE email = ?", (email_clean,)).fetchone()
+            if not existing:
+                raise LookupError("First time here? No account found for this email. Please create your account first.")
+            if not existing["password_hash"]:
+                raise LookupError("No password set for this account yet. Please create an account or use Email OTP.")
+            salt_hex = existing["password_hash"].split("$", 1)[0]
+            candidate = _hash_password(password, salt_hex)
+            if not hmac.compare_digest(existing["password_hash"], candidate):
+                raise PermissionError("Incorrect email or password.")
+            conn.execute("UPDATE users SET role = ? WHERE email = ?", (role, email_clean))
+            final_ref = existing["referral_code"] if "referral_code" in existing.keys() and existing["referral_code"] else _make_referral_code(email_clean, existing["name"])
+            conn.execute("UPDATE users SET referral_code = ? WHERE email = ? AND COALESCE(referral_code, '') = ''", (final_ref, email_clean))
+            return {
+                "name": existing["name"],
+                "email": email_clean,
+                "phone": existing["phone"],
+                "role": role,
+                "provider": "password",
+                "farmLocation": existing["farm_location"],
+                "referral_code": final_ref,
+            }
+
+
+def _make_referral_code(email: str, name: str = "") -> str:
+    prefix_src = "".join(ch for ch in (name or email.split("@")[0]).upper() if ch.isalnum())[:4] or "KISN"
+    digest = hashlib.sha256((email or "").strip().lower().encode("utf-8")).hexdigest()[:4].upper()
+    return f"KS-{prefix_src}{digest}"
+
+
+def find_referrer_by_code(code: str) -> Optional[dict]:
+    clean = (code or "").strip().upper()
+    if not clean:
+        return None
+    with _LOCK:
+        row = _get_conn().execute(
+            "SELECT email, name, referral_code FROM users WHERE UPPER(referral_code) = ?",
+            (clean,),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def apply_referral_for_new_user(new_email: str, code: str) -> Optional[dict]:
+    clean_code = (code or "").strip().upper()
+    em = (new_email or "").strip().lower()
+    if not clean_code or not em:
+        return None
+    with _LOCK:
+        conn = _get_conn()
+        with conn:
+            new_row = conn.execute(
+                "SELECT email, name, referred_by FROM users WHERE email = ?",
+                (em,),
+            ).fetchone()
+            if not new_row or (new_row["referred_by"] or "").strip():
+                return None
+            ref_row = conn.execute(
+                "SELECT email, name, referral_code FROM users WHERE UPPER(referral_code) = ?",
+                (clean_code,),
+            ).fetchone()
+            if not ref_row or ref_row["email"].lower() == em:
+                return None
+            conn.execute(
+                "UPDATE users SET referred_by = ?, harit_credits = COALESCE(harit_credits, 25.0) + 15.0 WHERE email = ?",
+                (ref_row["email"], em),
+            )
+            conn.execute(
+                "UPDATE users SET harit_credits = COALESCE(harit_credits, 25.0) + 25.0, referral_count = COALESCE(referral_count, 0) + 1 WHERE email = ?",
+                (ref_row["email"],),
+            )
+            return {
+                "referrer_email": ref_row["email"],
+                "referrer_name": ref_row["name"],
+                "code": ref_row["referral_code"],
+                "new_user_bonus": 15.0,
+                "referrer_bonus": 25.0,
+            }
+
+
+def register_password_user(email: str, password: str, name: str, phone: str, role: str) -> dict:
+    email_clean = email.strip().lower()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    ref_code = _make_referral_code(email_clean, name)
+    with _LOCK:
+        conn = _get_conn()
+        with conn:
+            existing = conn.execute("SELECT * FROM users WHERE email = ?", (email_clean,)).fetchone()
+            if existing and existing["password_hash"]:
+                raise ValueError("An account with this email already exists. Please Sign In.")
+            pwd_hash = _hash_password(password)
+            final_ref = (existing["referral_code"] if existing and existing["referral_code"] else ref_code)
+            conn.execute(
+                """
+                INSERT INTO users (email, name, phone, role, password_hash, provider, farm_location, referral_code, created_at)
+                VALUES (?, ?, ?, ?, ?, 'password', '', ?, ?)
+                ON CONFLICT(email) DO UPDATE SET
+                    name = excluded.name,
+                    phone = excluded.phone,
+                    role = excluded.role,
+                    password_hash = excluded.password_hash,
+                    referral_code = CASE WHEN COALESCE(users.referral_code, '') = '' THEN excluded.referral_code ELSE users.referral_code END
+                """,
+                (email_clean, name, phone, role, pwd_hash, final_ref, now_iso),
+            )
+            return {
+                "name": name,
+                "email": email_clean,
+                "phone": phone,
+                "role": role,
+                "provider": "password",
+                "farmLocation": "",
+                "referral_code": final_ref,
+            }
+
+
+def verify_or_create_password_user(email: str, password: str, name: str, phone: str, role: str) -> dict:
+    email_clean = email.strip().lower()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with _LOCK:
+        conn = _get_conn()
+        with conn:
+            existing = conn.execute("SELECT * FROM users WHERE email = ?", (email_clean,)).fetchone()
+            if existing and existing["password_hash"]:
+                salt_hex = existing["password_hash"].split("$", 1)[0]
+                candidate = _hash_password(password, salt_hex)
+                if not hmac.compare_digest(existing["password_hash"], candidate):
+                    raise PermissionError("Incorrect email or password.")
+                conn.execute("UPDATE users SET role = ? WHERE email = ?", (role, email_clean))
+                return {
+                    "name": existing["name"],
+                    "email": email_clean,
+                    "phone": existing["phone"],
+                    "role": role,
+                    "provider": "password",
+                    "farmLocation": existing["farm_location"],
+                }
+
+            pwd_hash = _hash_password(password)
+            conn.execute(
+                """
+                INSERT INTO users (email, name, phone, role, password_hash, provider, farm_location, created_at)
+                VALUES (?, ?, ?, ?, ?, 'password', '', ?)
+                ON CONFLICT(email) DO UPDATE SET
+                    name = excluded.name,
+                    role = excluded.role,
+                    password_hash = excluded.password_hash
+                """,
+                (email_clean, name, phone, role, pwd_hash, now_iso),
+            )
+            return {
+                "name": name,
+                "email": email_clean,
+                "phone": phone,
+                "role": role,
+                "provider": "password",
+                "farmLocation": "",
+            }
+
+
+def upsert_oauth_user(email: str, name: str, phone: str, role: str, provider: str) -> dict:
+    email_clean = email.strip().lower()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    ref_code = _make_referral_code(email_clean, name)
+    with _LOCK:
+        conn = _get_conn()
+        with conn:
+            existing = conn.execute("SELECT referral_code FROM users WHERE email = ?", (email_clean,)).fetchone()
+            final_ref = (existing["referral_code"] if existing and existing["referral_code"] else ref_code)
+            conn.execute(
+                """
+                INSERT INTO users (email, name, phone, role, password_hash, provider, farm_location, referral_code, created_at)
+                VALUES (?, ?, ?, ?, '', ?, '', ?, ?)
+                ON CONFLICT(email) DO UPDATE SET
+                    name = excluded.name,
+                    role = excluded.role,
+                    provider = excluded.provider,
+                    referral_code = CASE WHEN COALESCE(users.referral_code, '') = '' THEN excluded.referral_code ELSE users.referral_code END
+                """,
+                (email_clean, name, phone, role, provider, final_ref, now_iso),
+            )
+            return {
+                "name": name,
+                "email": email_clean,
+                "phone": phone,
+                "role": role,
+                "provider": provider,
+                "farmLocation": "",
+                "referral_code": final_ref,
+            }
+
+
+def insert_support_ticket(ticket: dict) -> dict:
+    with _LOCK:
+        conn = _get_conn()
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO support_tickets (ticket_id, name, contact, category, subject, description, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    ticket["ticket_id"],
+                    ticket["name"],
+                    ticket["contact"],
+                    ticket["category"],
+                    ticket.get("subject", ""),
+                    ticket["description"],
+                    ticket["created_at"],
+                ),
+            )
+            return ticket
+
+
+def get_support_tickets() -> list:
+    with _LOCK:
+        conn = _get_conn()
+        rows = conn.execute("SELECT * FROM support_tickets ORDER BY created_at DESC").fetchall()
+        return [dict(r) for r in rows]

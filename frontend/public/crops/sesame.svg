@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450">
+  <rect width="800" height="450" fill="#FFFDF7"/>
+  <circle cx="400" cy="205" r="125" fill="#A16207" opacity="0.08"/>
+  
+        <ellipse cx="400" cy="225" rx="115" ry="42" fill="#FDE68A"/>
+        <ellipse cx="370" cy="205" rx="10" ry="6" fill="#FFFBEB"/><ellipse cx="400" cy="200" rx="10" ry="6" fill="#FFFBEB"/>
+        <ellipse cx="430" cy="206" rx="10" ry="6" fill="#FFFBEB"/><ellipse cx="385" cy="222" rx="10" ry="6" fill="#FFFBEB"/>
+    
+  <text x="400" y="330" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="800" font-size="26" fill="#1A1F1C">White Sesame Seeds (Til)</text>
+  <text x="400" y="362" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="600" font-size="15" fill="#A16207">Aromatic Oilseed Harvest</text>
+</svg>

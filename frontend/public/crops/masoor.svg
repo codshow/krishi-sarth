@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450">
+  <rect width="800" height="450" fill="#FFF7ED"/>
+  <circle cx="400" cy="205" r="125" fill="#C2410C" opacity="0.08"/>
+  
+        <ellipse cx="400" cy="225" rx="115" ry="42" fill="#EA580C"/>
+        <circle cx="355" cy="205" r="13" fill="#FB923C"/><circle cx="385" cy="198" r="13" fill="#F97316"/>
+        <circle cx="415" cy="200" r="13" fill="#FB923C"/><circle cx="445" cy="208" r="13" fill="#F97316"/>
+        <circle cx="372" cy="220" r="13" fill="#F97316"/><circle cx="402" cy="222" r="13" fill="#FB923C"/>
+        <circle cx="430" cy="222" r="13" fill="#F97316"/>
+    
+  <text x="400" y="330" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="800" font-size="26" fill="#1A1F1C">Organic Red Masoor Dal</text>
+  <text x="400" y="362" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="600" font-size="15" fill="#C2410C">Unpolished Farm Lentils</text>
+</svg>

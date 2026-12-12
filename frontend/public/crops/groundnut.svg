@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450">
+  <rect width="800" height="450" fill="#FFFBEB"/>
+  <circle cx="400" cy="205" r="125" fill="#B45309" opacity="0.08"/>
+  
+        <ellipse cx="365" cy="205" rx="35" ry="18" fill="#FDE68A" stroke="#92400E" stroke-width="3"/>
+        <ellipse cx="435" cy="215" rx="35" ry="18" fill="#FCD34D" stroke="#92400E" stroke-width="3"/>
+    
+  <text x="400" y="330" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="800" font-size="26" fill="#1A1F1C">Crunchy Farm Groundnut Pods</text>
+  <text x="400" y="362" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-weight="600" font-size="15" fill="#B45309">Sun-Dried Village Peanuts</text>
+</svg>
