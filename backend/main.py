@@ -544,8 +544,15 @@ class TTSRequest(BaseModel):
     text: str
 
 # ---------------------------------------------------------------------------
-# EMAIL HELPERS (Gmail SSL via SMTP_EMAIL & SMTP_APP_PASSWORD)
+# EMAIL HELPERS (Brevo HTTPS API on Render Free Tier + Gmail SMTP Fallback)
 # ---------------------------------------------------------------------------
+def is_email_configured() -> bool:
+    brevo_key = os.getenv("BREVO_API_KEY", "").strip()
+    smtp_user = os.getenv("SMTP_EMAIL", "").strip()
+    smtp_pass = os.getenv("SMTP_APP_PASSWORD", "").strip()
+    return bool(brevo_key or (smtp_user and smtp_pass))
+
+
 def _send_html_email(
     recipient: str,
     subject: str,
@@ -554,10 +561,52 @@ def _send_html_email(
     order: Optional[dict] = None,
 ) -> bool:
     recipient_clean = (recipient or "").strip().lower()
+    if not recipient_clean or "@" not in recipient_clean:
+        return False
+
+    brevo_key = os.getenv("BREVO_API_KEY", "").strip()
     smtp_user = os.getenv("SMTP_EMAIL", "").strip()
     smtp_pass = os.getenv("SMTP_APP_PASSWORD", "").strip().replace(" ", "")
+    sender_email = (os.getenv("BREVO_SENDER_EMAIL", "").strip() or smtp_user or get_admin_email()).lower()
 
-    if not recipient_clean or "@" not in recipient_clean or not smtp_user or not smtp_pass:
+    pdf_bytes = None
+    pdf_filename = ""
+    if order is not None:
+        pdf_bytes = generate_invoice_pdf_bytes(order)
+        pdf_filename = f"Krishi-Sarthi_Invoice_{order.get('order_id', 'ORDER')}.pdf"
+
+    if brevo_key and sender_email:
+        try:
+            import base64 as _b64
+
+            payload = {
+                "sender": {"name": "Krishi-Sarthi", "email": sender_email},
+                "to": [{"email": recipient_clean}],
+                "subject": subject,
+                "textContent": plain_text,
+                "htmlContent": html_body,
+            }
+            if pdf_bytes is not None:
+                payload["attachment"] = [
+                    {"content": _b64.b64encode(pdf_bytes).decode("ascii"), "name": pdf_filename}
+                ]
+            resp = requests.post(
+                "https://api.brevo.com/v3/smtp/email",
+                headers={
+                    "api-key": brevo_key,
+                    "Content-Type": "application/json",
+                    "accept": "application/json",
+                },
+                json=payload,
+                timeout=12,
+            )
+            if 200 <= resp.status_code < 300:
+                return True
+            print(f"[Brevo Email Error] HTTP {resp.status_code}: {resp.text[:250]}")
+        except Exception as e:
+            print(f"[Brevo Dispatch Error] {e}")
+
+    if not smtp_user or not smtp_pass:
         return False
 
     try:
@@ -568,11 +617,9 @@ def _send_html_email(
         msg.attach(MIMEText(plain_text, "plain"))
         msg.attach(MIMEText(html_body, "html"))
 
-        if order is not None:
-            _pdf_bytes = generate_invoice_pdf_bytes(order)
-            _pdf_part = MIMEApplication(_pdf_bytes, _subtype="pdf")
-            _inv_id = order.get("order_id", "ORDER")
-            _pdf_part.add_header("Content-Disposition", "attachment", filename=f"Krishi-Sarthi_Invoice_{_inv_id}.pdf")
+        if pdf_bytes is not None:
+            _pdf_part = MIMEApplication(pdf_bytes, _subtype="pdf")
+            _pdf_part.add_header("Content-Disposition", "attachment", filename=pdf_filename)
             msg.attach(_pdf_part)
 
         with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=12) as server:
@@ -956,7 +1003,7 @@ def place_order(
     background_tasks: BackgroundTasks,
     user: dict = Depends(auth_deps.get_current_user),
 ):
-    smtp_ready = bool(os.getenv("SMTP_EMAIL", "").strip() and os.getenv("SMTP_APP_PASSWORD", "").strip())
+    smtp_ready = is_email_configured()
     buyer_email_clean = (user.get("email") or order.buyer_email or "").strip().lower()
     has_email = bool(buyer_email_clean and "@" in buyer_email_clean)
 
@@ -1107,7 +1154,7 @@ def trigger_deal_alert(req: DealAlertRequest, background_tasks: BackgroundTasks)
     subject = f"Price Drop Alert: Today {lead_crop} & Village Harvests are Cheaper Than Usual!"
     plain = f"Namaste {req.name}, today {lead_crop} and fresh farm produce are available below usual market rates on Krishi-Sarthi."
 
-    smtp_ready = bool(os.getenv("SMTP_EMAIL", "").strip() and os.getenv("SMTP_APP_PASSWORD", "").strip())
+    smtp_ready = is_email_configured()
     if smtp_ready:
         background_tasks.add_task(
             _send_html_email,

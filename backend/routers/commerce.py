@@ -196,7 +196,8 @@ def api_cart_checkout(
     if req.razorpay_order_id and req.razorpay_payment_id:
         if not _verify_rzp_sig(req.razorpay_order_id, req.razorpay_payment_id, req.razorpay_signature):
             raise HTTPException(status_code=400, detail="Payment verification signature mismatch")
-    smtp_ready = bool(os.getenv("SMTP_EMAIL", "").strip() and os.getenv("SMTP_APP_PASSWORD", "").strip())
+    import main
+    smtp_ready = main.is_email_configured()
     try:
         order = db_extras.checkout_cart_atomic(
             email=user["email"],

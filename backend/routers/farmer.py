@@ -132,7 +132,8 @@ def _build_delivery_otp_html(order: dict) -> str:
 def _queue_delivery_otp_email(order: dict, background_tasks: BackgroundTasks) -> tuple[bool, str]:
     recipient = (order.get("buyer_email") or "").strip().lower()
     otp = (order.get("delivery_otp") or "").strip()
-    smtp_ready = bool(os.getenv("SMTP_EMAIL", "").strip() and os.getenv("SMTP_APP_PASSWORD", "").strip())
+    import main
+    smtp_ready = main.is_email_configured()
     has_email = "@" in recipient and "." in recipient.split("@")[-1]
     if has_email and otp:
         import main

@@ -106,7 +106,8 @@ def api_admin_update_ticket(
         raise HTTPException(status_code=400, detail=str(e))
 
     recipient = (updated.get("contact") or "").strip().lower()
-    smtp_ready = bool(os.getenv("SMTP_EMAIL", "").strip() and os.getenv("SMTP_APP_PASSWORD", "").strip())
+    import main
+    smtp_ready = main.is_email_configured()
     has_email = "@" in recipient and "." in recipient.split("@")[-1]
     email_notified = bool(has_email and smtp_ready)
 
