@@ -264,9 +264,15 @@ export const HUB_COORDS = {
   portblair: [11.62, 92.72],
 };
 
+export const MAX_NEARBY_KM = 60;
+
 const STOP_WORDS = new Set([
   'road', 'nagar', 'village', 'gram', 'india', 'west', 'east', 'north', 'south',
   'block', 'ward', 'post', 'near', 'flat', 'house', 'street', 'district', 'state',
+  'bengal', 'pradesh', 'maharashtra', 'bihar', 'gujarat', 'rajasthan', 'karnataka',
+  'kerala', 'tamil', 'nadu', 'andhra', 'telangana', 'punjab', 'haryana', 'odisha',
+  'assam', 'jharkhand', 'chhattisgarh', 'uttarakhand', 'himachal', 'meghalaya',
+  'tripura', 'manipur', 'nagaland', 'mizoram', 'arunachal', 'sikkim', 'jammu', 'kashmir',
 ]);
 
 export const haversineKm = (lat1, lon1, lat2, lon2) => {
@@ -281,14 +287,22 @@ export const haversineKm = (lat1, lon1, lat2, lon2) => {
 };
 
 export const resolveHubCoords = (rawText) => {
-  const txt = String(rawText || '').toLowerCase();
-  for (const [k, coords] of Object.entries(HUB_COORDS)) {
-    if (txt.includes(k)) return coords;
+  const segments = String(rawText || '')
+    .toLowerCase()
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const seg of segments) {
+    const words = seg.split(/[\s\-]+/).filter(Boolean);
+    for (const w of words) {
+      if (HUB_COORDS[w]) return HUB_COORDS[w];
+    }
+    for (const [k, coords] of Object.entries(HUB_COORDS)) {
+      if (k !== 'mandi' && seg.includes(k)) return coords;
+    }
   }
   return null;
 };
-
-const SHORT_STATE_CODES = new Set(['up', 'wb', 'mp', 'hp', 'tn', 'ap', 'jk', 'goa']);
 
 export const checkLocationDeliverable = (item, activeAddr) => {
   if (!item || !activeAddr) {
@@ -300,41 +314,47 @@ export const checkLocationDeliverable = (item, activeAddr) => {
     };
   }
   const farmLoc = String(item.location || '').toLowerCase();
-  const userText = `${activeAddr.city || ''} ${activeAddr.district || ''} ${activeAddr.state || ''}`.toLowerCase();
-
-  const tokens = userText
-    .split(/[,\s\-]+/)
-    .filter((w) => (w.length >= 4 || SHORT_STATE_CODES.has(w)) && !STOP_WORDS.has(w));
-  const farmWords = new Set(farmLoc.split(/[,\s\-]+/).filter(Boolean));
-  if (tokens.some((tok) => (tok.length <= 3 ? farmWords.has(tok) : farmLoc.includes(tok)))) {
-    return {
-      ok: true,
-      reason: `Local delivery (${activeAddr.city || activeAddr.district || activeAddr.state})`,
-      estKm: Number(item.distance_km || 7),
-    };
-  }
+  const cityDistText = `${activeAddr.city || ''}, ${activeAddr.district || ''}`.toLowerCase();
 
   const itemCoords = resolveHubCoords(farmLoc);
   const userCoords =
     activeAddr.lat && activeAddr.lng
       ? [Number(activeAddr.lat), Number(activeAddr.lng)]
-      : resolveHubCoords(userText);
+      : resolveHubCoords(cityDistText);
 
   if (itemCoords && userCoords) {
     const dist = Math.round(haversineKm(userCoords[0], userCoords[1], itemCoords[0], itemCoords[1]));
-    if (dist <= 65) {
-      return { ok: true, reason: `${dist} km from selected address`, estKm: dist };
+    const effectiveKm = dist === 0 ? Math.min(Number(item.distance_km || 8), MAX_NEARBY_KM - 1) : dist;
+    if (effectiveKm < MAX_NEARBY_KM) {
+      return {
+        ok: true,
+        reason: `${effectiveKm} km from ${activeAddr.city || activeAddr.label || 'your location'}`,
+        estKm: effectiveKm,
+      };
     }
     return {
       ok: false,
-      reason: `${dist} km away from ${activeAddr.city || activeAddr.label} (Max local range: 65 km)`,
-      estKm: dist,
+      reason: `${effectiveKm} km away (Nearby limit: under ${MAX_NEARBY_KM} km)`,
+      estKm: effectiveKm,
+    };
+  }
+
+  const cityTokens = cityDistText
+    .split(/[,\s\-]+/)
+    .filter((w) => w.length >= 4 && !STOP_WORDS.has(w));
+  const farmWords = new Set(farmLoc.split(/[,\s\-]+/).filter(Boolean));
+  if (cityTokens.some((tok) => farmWords.has(tok) || farmLoc.includes(tok))) {
+    const estKm = Math.min(Number(item.distance_km || 7), MAX_NEARBY_KM - 1);
+    return {
+      ok: true,
+      reason: `Local delivery (${activeAddr.city || activeAddr.district})`,
+      estKm,
     };
   }
 
   return {
     ok: false,
-    reason: `Farm in ${item.location} is outside ${activeAddr.city || activeAddr.label}`,
+    reason: `Farm in ${item.location} is outside ${MAX_NEARBY_KM} km of ${activeAddr.city || activeAddr.label}`,
     estKm: 250,
   };
 };

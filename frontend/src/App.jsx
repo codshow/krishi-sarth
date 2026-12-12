@@ -1022,7 +1022,8 @@ export default function App() {
       .filter(
         (x) =>
           getCanonicalCropTitle(x).toLowerCase() === title.toLowerCase() &&
-          Boolean(x.organic) === Boolean(detailItem.organic)
+          Boolean(x.organic) === Boolean(detailItem.organic) &&
+          (!onlyNearbyFilter || deliverabilityMap.get(x.id)?.ok)
       )
       .sort((a, b) => {
         const da = deliverabilityMap.get(a.id);
@@ -2313,11 +2314,11 @@ export default function App() {
               >
                 {activeAddress ? (
                   <>
-                    <span className="sm:hidden">Nearby ({nearbyCount})</span>
-                    <span className="hidden sm:inline">{t.nearbyOnly} ({nearbyCount})</span>
+                    <span className="sm:hidden">Nearby &lt;60km ({nearbyCount})</span>
+                    <span className="hidden sm:inline">{t.nearbyOnly} &lt;60km ({nearbyCount})</span>
                   </>
                 ) : (
-                  'Nearby'
+                  'Nearby (<60 km)'
                 )}
               </button>
               <button
