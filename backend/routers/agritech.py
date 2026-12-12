@@ -1,6 +1,6 @@
 import json
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -158,18 +158,33 @@ def api_list_chaupal():
 
 
 @router.post("/api/chaupal")
-def api_create_chaupal(req: ChaupalPostRequest, user: dict = Depends(auth_deps.get_current_user)):
-    return {
-        "post": db_extras.create_chaupal_post(
-            email=user["email"],
-            name=user.get("name") or user["email"].split("@")[0],
-            role=user.get("role", "farmer"),
-            language=req.language,
-            title=req.title,
-            content=req.content,
-            audio_hint=req.audio_hint,
-        )
-    }
+def api_create_chaupal(
+    req: ChaupalPostRequest,
+    background_tasks: BackgroundTasks,
+    user: dict = Depends(auth_deps.get_current_user),
+):
+    post = db_extras.create_chaupal_post(
+        email=user["email"],
+        name=user.get("name") or user["email"].split("@")[0],
+        role=user.get("role", "farmer"),
+        language=req.language,
+        title=req.title,
+        content=req.content,
+        audio_hint=req.audio_hint,
+    )
+    import main
+    main.notify_admin_event(
+        background_tasks,
+        subject=f"[Chaupal Post] {req.title}",
+        title="New Voice Chaupal Post Published",
+        lines=[
+            ("Author", f"{user.get('name') or user['email']} ({user['email']})"),
+            ("Language", req.language),
+            ("Title", req.title),
+            ("Content", req.content[:240]),
+        ],
+    )
+    return {"post": post}
 
 
 @router.post("/api/chaupal/{post_id}/like")
@@ -184,18 +199,28 @@ def api_like_chaupal(post_id: int):
 def api_reply_chaupal(
     post_id: int,
     req: ChaupalReplyRequest,
+    background_tasks: BackgroundTasks,
     user: dict = Depends(auth_deps.get_current_user),
 ):
     try:
-        return {
-            "reply": db_extras.reply_chaupal_post(
-                post_id=post_id,
-                email=user["email"],
-                name=user.get("name") or user["email"].split("@")[0],
-                role=user.get("role", "farmer"),
-                language=req.language,
-                content=req.content,
-            )
-        }
+        reply = db_extras.reply_chaupal_post(
+            post_id=post_id,
+            email=user["email"],
+            name=user.get("name") or user["email"].split("@")[0],
+            role=user.get("role", "farmer"),
+            language=req.language,
+            content=req.content,
+        )
+        import main
+        main.notify_admin_event(
+            background_tasks,
+            subject=f"[Chaupal Reply] Post #{post_id}",
+            title=f"New Reply on Chaupal Post #{post_id}",
+            lines=[
+                ("Author", f"{user.get('name') or user['email']} ({user['email']})"),
+                ("Reply", req.content[:240]),
+            ],
+        )
+        return {"reply": reply}
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))

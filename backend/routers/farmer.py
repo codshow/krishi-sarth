@@ -62,6 +62,7 @@ class GearBookRequest(BaseModel):
 def api_patch_listing(
     listing_id: int,
     req: ListingPatchRequest,
+    background_tasks: BackgroundTasks,
     user: dict = Depends(auth_deps.require_roles("farmer", "admin")),
 ):
     is_admin = (user.get("role") or "").lower() == "admin"
@@ -74,6 +75,18 @@ def api_patch_listing(
             quantity_kg=req.quantity_kg,
             paused=req.paused,
         )
+        import main
+        main.notify_admin_event(
+            background_tasks,
+            subject=f"[Listing Updated] #{listing_id} {updated.get('crop', '')}",
+            title=f"Harvest Listing #{listing_id} Updated",
+            lines=[
+                ("Farmer", f"{user.get('name') or user['email']} ({user['email']})"),
+                ("Crop", updated.get("crop", "")),
+                ("Price & Stock", f"Rs.{updated.get('price_per_kg', 0)}/kg • {updated.get('quantity_kg', 0)} kg"),
+                ("Paused", "Yes" if updated.get("paused") else "No"),
+            ],
+        )
         return {"listing": updated}
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -84,11 +97,23 @@ def api_patch_listing(
 @router.delete("/api/listings/{listing_id}")
 def api_delete_listing(
     listing_id: int,
+    background_tasks: BackgroundTasks,
     user: dict = Depends(auth_deps.require_roles("farmer", "admin")),
 ):
     is_admin = (user.get("role") or "").lower() == "admin"
     try:
-        return db_extras.delete_listing(listing_id, user["email"], is_admin=is_admin)
+        res = db_extras.delete_listing(listing_id, user["email"], is_admin=is_admin)
+        import main
+        main.notify_admin_event(
+            background_tasks,
+            subject=f"[Listing Removed] #{listing_id}",
+            title=f"Harvest Listing #{listing_id} Deleted",
+            lines=[
+                ("Actor", f"{user.get('name') or user['email']} ({user['email']})"),
+                ("Listing ID", str(listing_id)),
+            ],
+        )
+        return res
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except PermissionError as e:
@@ -415,10 +440,23 @@ def api_bid_rfq(
 def api_accept_rfq_bid(
     rfq_id: int,
     bid_id: int,
+    background_tasks: BackgroundTasks,
     user: dict = Depends(auth_deps.get_current_user),
 ):
     try:
-        return {"rfq": db_extras.accept_rfq_bid(rfq_id, bid_id, user["email"])}
+        rfq = db_extras.accept_rfq_bid(rfq_id, bid_id, user["email"])
+        import main
+        main.notify_admin_event(
+            background_tasks,
+            subject=f"[B2B RFQ Accepted] RFQ #{rfq_id} • Bid #{bid_id}",
+            title=f"B2B Quote Bid Accepted (RFQ #{rfq_id})",
+            lines=[
+                ("Buyer", f"{user.get('name') or user['email']} ({user['email']})"),
+                ("RFQ & Bid", f"RFQ #{rfq_id} / Bid #{bid_id}"),
+                ("Crop", rfq.get("crop", "")),
+            ],
+        )
+        return {"rfq": rfq}
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except PermissionError as e:
@@ -433,19 +471,30 @@ def api_list_gear():
 @router.post("/api/gear-rentals")
 def api_create_gear(
     req: GearCreateRequest,
+    background_tasks: BackgroundTasks,
     user: dict = Depends(auth_deps.require_roles("farmer", "admin")),
 ):
-    return {
-        "gear": db_extras.create_gear(
-            owner_email=user["email"],
-            owner_name=user.get("name") or user["email"],
-            title=req.title,
-            category=req.category,
-            location=req.location,
-            rate_per_day=req.rate_per_day,
-            specs=req.specs,
-        )
-    }
+    gear = db_extras.create_gear(
+        owner_email=user["email"],
+        owner_name=user.get("name") or user["email"],
+        title=req.title,
+        category=req.category,
+        location=req.location,
+        rate_per_day=req.rate_per_day,
+        specs=req.specs,
+    )
+    import main
+    main.notify_admin_event(
+        background_tasks,
+        subject=f"[New Gear Listed] {req.title} (Rs.{req.rate_per_day}/day)",
+        title="New Kisan Gear Share Equipment Listed",
+        lines=[
+            ("Owner", f"{user.get('name') or user['email']} ({user['email']})"),
+            ("Equipment", f"{req.title} ({req.category})"),
+            ("Rate & Location", f"Rs.{req.rate_per_day}/day • {req.location}"),
+        ],
+    )
+    return {"gear": gear}
 
 
 @router.post("/api/gear-rentals/{gear_id}/book")

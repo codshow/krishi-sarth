@@ -107,6 +107,7 @@ def api_user_profile(user: dict = Depends(auth_deps.get_current_user)):
 @router.put("/api/user/profile")
 def api_update_user_profile(
     req: UserProfileUpdateRequest,
+    background_tasks: BackgroundTasks,
     user: dict = Depends(auth_deps.get_current_user),
 ):
     profile = db_extras.update_user_account(
@@ -118,6 +119,19 @@ def api_update_user_profile(
         fpo_name=req.fpo_name,
         upi_payout_id=req.upi_payout_id,
         organic_cert_id=req.organic_cert_id,
+    )
+    import main
+    main.notify_admin_event(
+        background_tasks,
+        subject=f"[Profile Updated] {profile.get('name') or user['email']}",
+        title="User Account Profile Updated",
+        lines=[
+            ("User", f"{profile.get('name', '')} ({user['email']})"),
+            ("Role", str(user.get("role", "customer")).upper()),
+            ("Phone", req.phone or "-"),
+            ("Location", req.farm_location or "-"),
+            ("UPI / Cert", f"{req.upi_payout_id or '-'} / {req.organic_cert_id or '-'}"),
+        ],
     )
     return {"profile": profile}
 
@@ -310,7 +324,11 @@ def api_get_reviews(listing_id: Optional[int] = None):
 
 
 @router.post("/api/reviews")
-def api_add_review(req: ReviewCreateRequest, user: dict = Depends(auth_deps.get_current_user)):
+def api_add_review(
+    req: ReviewCreateRequest,
+    background_tasks: BackgroundTasks,
+    user: dict = Depends(auth_deps.get_current_user),
+):
     rev = db_extras.add_review(
         order_id=req.order_id,
         listing_id=req.listing_id,
@@ -318,6 +336,18 @@ def api_add_review(req: ReviewCreateRequest, user: dict = Depends(auth_deps.get_
         user_name=user.get("name") or user["email"].split("@")[0],
         rating=req.rating,
         comment=req.comment,
+    )
+    import main
+    main.notify_admin_event(
+        background_tasks,
+        subject=f"[New Review] {req.rating}★ on Listing #{req.listing_id}",
+        title="New Product Review Submitted",
+        lines=[
+            ("Reviewer", f"{user.get('name') or user['email']} ({user['email']})"),
+            ("Order & Listing", f"{req.order_id} / #{req.listing_id}"),
+            ("Rating", f"{req.rating} / 5"),
+            ("Comment", req.comment or "-"),
+        ],
     )
     return {"review": rev}
 
