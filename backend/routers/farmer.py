@@ -125,8 +125,13 @@ def api_farmer_listings(user: dict = Depends(auth_deps.require_roles("farmer", "
     all_rows = db.get_listings(include_paused=True)
     em = user["email"].lower()
     nm = (user.get("name") or "").strip().lower()
-    mine = [x for x in all_rows if (x.get("owner_email") or "").lower() == em or (nm and nm == (x.get("farmer") or "").lower())]
-    return {"listings": mine if mine else all_rows[:12]}
+    mine = [
+        {**x, "is_mine": True}
+        for x in all_rows
+        if (x.get("owner_email") or "").lower() == em or (nm and nm == (x.get("farmer") or "").lower())
+    ]
+    preview = [{**x, "is_mine": False} for x in all_rows[:8]]
+    return {"listings": mine if mine else preview, "mine_count": len(mine)}
 
 
 @router.get("/api/farmer/orders")
@@ -513,22 +518,95 @@ def api_book_gear(
             days=req.days,
         )
         import main
+        gear_title = booking.get("gear_title") or f"Equipment #{gear_id}"
+        gear_loc = booking.get("gear_location") or "Farm Hub"
+        renter_email = (user.get("email") or "").strip().lower()
+        renter_name = user.get("name") or renter_email
         main.notify_admin_event(
             background_tasks,
-            subject=f"[Gear Booking] Equipment #{gear_id} booked for {req.days} days",
+            subject=f"[Gear Booking] {gear_title} booked for {req.days} day(s)",
             title="Kisan Gear Share Booking Confirmed",
             lines=[
-                ("Renter", f"{user.get('name') or user['email']} ({user['email']})"),
-                ("Equipment ID", str(gear_id)),
+                ("Equipment", f"{gear_title} (#{gear_id})"),
+                ("Location", gear_loc),
+                ("Renter", f"{renter_name} ({renter_email})"),
                 ("Start Date & Days", f"{req.start_date} • {req.days} day(s)"),
                 ("Total Cost", f"Rs.{booking.get('total_cost', 0)}"),
+            ],
+        )
+        if "@" in renter_email and main.is_email_configured():
+            background_tasks.add_task(
+                main._send_html_email,
+                renter_email,
+                f"[Confirmed] Tractor & Gear Booking #{booking['id']}: {gear_title}",
+                (
+                    f"Namaste {renter_name},\n\n"
+                    f"Your Kisan Gear Share booking #{booking['id']} is confirmed!\n"
+                    f"Equipment: {gear_title}\n"
+                    f"Location: {gear_loc}\n"
+                    f"Start Date: {req.start_date} ({req.days} day(s))\n"
+                    f"Total Rent: Rs.{booking.get('total_cost', 0)}\n"
+                ),
+                (
+                    f"<h3>Kisan Gear Share Booking Confirmed (#{booking['id']})</h3>"
+                    f"<p>Namaste <b>{html.escape(renter_name)}</b>, your tractor/equipment rental is booked:</p>"
+                    f"<ul>"
+                    f"<li><b>Equipment:</b> {html.escape(gear_title)}</li>"
+                    f"<li><b>Pickup / Hub:</b> {html.escape(gear_loc)}</li>"
+                    f"<li><b>Schedule:</b> {html.escape(req.start_date)} &bull; {req.days} day(s)</li>"
+                    f"<li><b>Total Payable:</b> Rs.{booking.get('total_cost', 0)}</li>"
+                    f"</ul>"
+                ),
+            )
+        return {"booking": booking}
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/api/gear-rentals/{gear_id}/toggle")
+def api_toggle_gear(
+    gear_id: int,
+    user: dict = Depends(auth_deps.require_roles("farmer", "admin")),
+):
+    is_admin = (user.get("role") or "").lower() == "admin"
+    try:
+        return {"gear": db_extras.toggle_gear_availability(gear_id, user["email"], is_admin=is_admin)}
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+
+
+@router.post("/api/gear-bookings/{booking_id}/cancel")
+def api_cancel_gear_booking(
+    booking_id: int,
+    background_tasks: BackgroundTasks,
+    user: dict = Depends(auth_deps.get_current_user),
+):
+    is_admin = (user.get("role") or "").lower() == "admin"
+    try:
+        booking = db_extras.cancel_gear_booking(booking_id, user["email"], is_admin=is_admin)
+        import main
+        main.notify_admin_event(
+            background_tasks,
+            subject=f"[Gear Booking Cancelled] #{booking_id} ({booking.get('gear_title', '')})",
+            title=f"Gear Booking #{booking_id} Cancelled",
+            lines=[
+                ("Actor", f"{user.get('name') or user['email']} ({user['email']})"),
+                ("Equipment", booking.get("gear_title", "")),
+                ("Date", str(booking.get("start_date", ""))),
             ],
         )
         return {"booking": booking}
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
 
 
 @router.get("/api/gear-bookings")
+@router.get("/api/gear-rentals/bookings")
 def api_my_gear_bookings(user: dict = Depends(auth_deps.get_current_user)):
     return {"bookings": db_extras.list_my_gear_bookings(user["email"])}

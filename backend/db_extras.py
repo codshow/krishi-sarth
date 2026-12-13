@@ -56,6 +56,23 @@ def ensure_seed_community_data() -> None:
                     seed_posts,
                 )
 
+            rfq_count = conn.execute("SELECT COUNT(*) FROM rfqs").fetchone()[0]
+            if rfq_count == 0:
+                now = _now_iso()
+                seed_rfqs = [
+                    ("procurement@greenkitchen.in", "GreenKitchen Hostels", "Organic Heirloom Tomato", 250.0, "weekly", "Patna, Bihar", 32.0, "Firm Grade-A ripe tomatoes in ventilated crates every Monday morning.", "open", now),
+                    ("ops@bengalorganics.in", "Bengal Organic Co-op", "Sharbati Wheat Grain", 800.0, "monthly", "Salt Lake, Kolkata", 38.0, "PGS organic or residue-free lot, clean moisture under 12%.", "open", now),
+                    ("supply@mithilamart.in", "Mithila Direct Mart", "Dry Cured Kitchen Onion", 400.0, "biweekly", "Madhepura / Darbhanga", 28.0, "50 kg breathable jute sacks, farm-gate Porter pickup available.", "open", now),
+                    ("buyer@nutribowl.in", "NutriBowl Foods Pvt Ltd", "Grade-A Mithila Makhana", 120.0, "monthly", "Delhi NCR", 560.0, "Standard pop size > 18mm, moisture-sealed bulk packs.", "open", now),
+                ]
+                conn.executemany(
+                    """
+                    INSERT INTO rfqs (buyer_email, buyer_name, crop, quantity_kg, frequency, delivery_city, max_price_per_kg, notes, status, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    seed_rfqs,
+                )
+
 
 def get_user_profile(email: str) -> dict:
     em = (email or "").strip().lower()
@@ -803,6 +820,7 @@ def get_farmer_ledger(farmer_email: str, farmer_name: str = "") -> dict:
 
 
 def list_rfqs() -> list:
+    ensure_seed_community_data()
     with db._LOCK:
         conn = db._get_conn()
         rows = conn.execute("SELECT * FROM rfqs ORDER BY id DESC").fetchall()
@@ -893,7 +911,9 @@ def book_gear(gear_id: int, renter_email: str, renter_name: str, start_date: str
             g = conn.execute("SELECT * FROM gear_rentals WHERE id = ?", (gear_id,)).fetchone()
             if not g:
                 raise LookupError("Equipment not found")
-            d_cnt = max(1, int(days))
+            if int(g["available"] or 0) == 0:
+                raise ValueError("This equipment is currently paused or unavailable for booking.")
+            d_cnt = max(1, min(90, int(days)))
             cost = round(float(g["rate_per_day"]) * d_cnt, 2)
             cur = conn.execute(
                 """
@@ -902,7 +922,16 @@ def book_gear(gear_id: int, renter_email: str, renter_name: str, start_date: str
                 """,
                 (gear_id, renter_email.lower(), renter_name, start_date, d_cnt, cost, _now_iso()),
             )
-            return dict(conn.execute("SELECT * FROM gear_bookings WHERE id = ?", (cur.lastrowid,)).fetchone())
+            row = conn.execute(
+                """
+                SELECT b.*, g.title AS gear_title, g.location AS gear_location, g.category AS gear_category, g.rate_per_day, g.owner_name
+                FROM gear_bookings b
+                JOIN gear_rentals g ON g.id = b.gear_id
+                WHERE b.id = ?
+                """,
+                (cur.lastrowid,),
+            ).fetchone()
+            return dict(row)
 
 
 def list_my_gear_bookings(email: str) -> list:
@@ -911,7 +940,7 @@ def list_my_gear_bookings(email: str) -> list:
         conn = db._get_conn()
         rows = conn.execute(
             """
-            SELECT b.*, g.title AS gear_title, g.location AS gear_location
+            SELECT b.*, g.title AS gear_title, g.location AS gear_location, g.category AS gear_category, g.rate_per_day, g.owner_name
             FROM gear_bookings b
             JOIN gear_rentals g ON g.id = b.gear_id
             WHERE lower(b.renter_email) = ?
@@ -920,6 +949,45 @@ def list_my_gear_bookings(email: str) -> list:
             (em,),
         ).fetchall()
         return [dict(r) for r in rows]
+
+
+def cancel_gear_booking(booking_id: int, renter_email: str, is_admin: bool = False) -> dict:
+    em = (renter_email or "").strip().lower()
+    with db._LOCK:
+        conn = db._get_conn()
+        with conn:
+            row = conn.execute("SELECT * FROM gear_bookings WHERE id = ?", (booking_id,)).fetchone()
+            if not row:
+                raise LookupError("Gear booking not found")
+            if not is_admin and (row["renter_email"] or "").lower() != em:
+                raise PermissionError("You can only cancel your own equipment bookings")
+            conn.execute("UPDATE gear_bookings SET status = 'cancelled' WHERE id = ?", (booking_id,))
+            updated = conn.execute(
+                """
+                SELECT b.*, g.title AS gear_title, g.location AS gear_location, g.category AS gear_category, g.rate_per_day, g.owner_name
+                FROM gear_bookings b
+                JOIN gear_rentals g ON g.id = b.gear_id
+                WHERE b.id = ?
+                """,
+                (booking_id,),
+            ).fetchone()
+            return dict(updated)
+
+
+def toggle_gear_availability(gear_id: int, actor_email: str, is_admin: bool = False) -> dict:
+    em = (actor_email or "").strip().lower()
+    with db._LOCK:
+        conn = db._get_conn()
+        with conn:
+            row = conn.execute("SELECT * FROM gear_rentals WHERE id = ?", (gear_id,)).fetchone()
+            if not row:
+                raise LookupError("Equipment not found")
+            owner = (row["owner_email"] or "").strip().lower()
+            if not is_admin and owner != em:
+                raise PermissionError("You can only manage your own listed equipment")
+            next_avail = 0 if int(row["available"] or 0) == 1 else 1
+            conn.execute("UPDATE gear_rentals SET available = ? WHERE id = ?", (next_avail, gear_id))
+            return dict(conn.execute("SELECT * FROM gear_rentals WHERE id = ?", (gear_id,)).fetchone())
 
 
 # ---------------------------------------------------------------------------

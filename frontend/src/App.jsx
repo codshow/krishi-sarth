@@ -149,11 +149,23 @@ export default function App() {
     return h.startsWith('#trace/') ? decodeURIComponent(h.slice(7)) : '';
   });
 
+  const [studioSubTab, setStudioSubTab] = useState(() => {
+    const h = typeof window !== 'undefined' ? window.location.hash || '' : '';
+    if (h.startsWith('#studio/')) {
+      const sub = h.slice(8).trim();
+      if (['orders', 'inventory', 'ledger', 'rfqs', 'gear', 'kyc'].includes(sub)) return sub;
+    }
+    return 'orders';
+  });
+  const [studioRefreshKey, setStudioRefreshKey] = useState(0);
+  const pendingFeatureRef = useRef(null);
+
   const [activeTab, setActiveTab] = useState(() => {
     try {
       localStorage.removeItem('ks_active_tab');
       const hashTab = (window.location.hash || '').replace(/^#/, '').trim();
       if (hashTab.startsWith('trace/')) return 'trace';
+      if (hashTab.startsWith('studio/')) return 'studio';
       const validTabs = ['home', 'siddha', 'orders', 'studio', 'tools', 'vani', 'yojna', 'mandi', 'patra', 'vigyan', 'chaupal', 'admin', 'account'];
       if (validTabs.includes(hashTab)) return hashTab;
       const navEntries = performance.getEntriesByType?.('navigation');
@@ -440,11 +452,13 @@ export default function App() {
         }
       } else if (activeTab === 'trace' && traceOrderId) {
         window.history.replaceState(null, '', `#trace/${encodeURIComponent(traceOrderId)}`);
+      } else if (activeTab === 'studio' && studioSubTab && studioSubTab !== 'orders') {
+        window.history.replaceState(null, '', `#studio/${studioSubTab}`);
       } else {
         window.history.replaceState(null, '', `#${activeTab}`);
       }
     } catch {}
-  }, [activeTab, traceOrderId]);
+  }, [activeTab, traceOrderId, studioSubTab]);
 
   useEffect(() => { try { localStorage.setItem('ks_lang', lang); } catch {} }, [lang]);
   useEffect(() => {
@@ -631,6 +645,15 @@ export default function App() {
   }, []);
 
   const postAuthRedirect = (role) => {
+    const pending = pendingFeatureRef.current;
+    pendingFeatureRef.current = null;
+    if (pending && (role === 'farmer' || role === 'admin')) {
+      if (pending.tabId === 'studio' && pending.subTab) {
+        setStudioSubTab(pending.subTab);
+      }
+      goToTab(pending.tabId);
+      return;
+    }
     if (role === 'admin') goToTab('admin');
     else if (role === 'farmer') goToTab('studio');
     else goToTab('siddha');
@@ -1345,11 +1368,15 @@ export default function App() {
 
   const isFarmerToolTab = ['vani', 'yojna', 'mandi', 'patra', 'vigyan'].includes(activeTab);
 
-  const openFarmerFeature = (tabId, label) => {
+  const openFarmerFeature = (tabId, label, subTab = null) => {
     if (isFarmer || isAdmin) {
+      if (tabId === 'studio') {
+        setStudioSubTab(subTab || 'orders');
+      }
       goToTab(tabId);
       return;
     }
+    pendingFeatureRef.current = { tabId, subTab };
     openRoleAuthModal('farmer');
     notify('info', `Sign in free as Farmer to open ${label}.`);
   };
@@ -1430,16 +1457,15 @@ export default function App() {
             onClick: () => goToTab('orders'),
           },
         ]
-      : [
-          {
-            id: 'gear',
-            title: 'Rent Farm Gear',
-            sub: 'Tractor, sprayer, cold',
-            Icon: Tractor,
-            tone: 'bg-[#FFF7ED] text-[#9A3412] border-[#FED7AA]',
-            onClick: () => openFarmerFeature('studio', 'Kisan Gear Share'),
-          },
-        ]),
+      : []),
+    {
+      id: 'gear',
+      title: 'Rent Farm Gear',
+      sub: 'Tractor, sprayer, cold',
+      Icon: Tractor,
+      tone: 'bg-[#FFF7ED] text-[#9A3412] border-[#FED7AA]',
+      onClick: () => openFarmerFeature('studio', 'Tractor & Gear Share', 'gear'),
+    },
     {
       id: 'chaupal',
       title: 'Farmer Chaupal',
@@ -1782,14 +1808,25 @@ export default function App() {
               <>
                 <button
                   type="button"
-                  onClick={() => goToTab('studio')}
+                  onClick={() => openFarmerFeature('studio', 'Farmer Studio', 'orders')}
                   className={`px-2 lg:px-2.5 xl:px-3.5 py-1.5 rounded-full text-[11px] xl:text-xs font-bold shrink-0 whitespace-nowrap transition inline-flex items-center gap-1 xl:gap-1.5 ${
-                    activeTab === 'studio' ? 'bg-[#1B6B3A] text-white' : 'bg-white border border-[#E8E4DC] text-[#1A1F1C] hover:border-[#1B6B3A]'
+                    activeTab === 'studio' && studioSubTab !== 'gear' ? 'bg-[#1B6B3A] text-white' : 'bg-white border border-[#E8E4DC] text-[#1A1F1C] hover:border-[#1B6B3A]'
                   }`}
                 >
                   <Briefcase className="w-3.5 h-3.5 shrink-0" />
                   <span className="xl:hidden">Studio</span>
                   <span className="hidden xl:inline">Farmer Studio</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openFarmerFeature('studio', 'Tractor & Gear Share', 'gear')}
+                  className={`px-2 lg:px-2.5 xl:px-3.5 py-1.5 rounded-full text-[11px] xl:text-xs font-bold shrink-0 whitespace-nowrap transition inline-flex items-center gap-1 xl:gap-1.5 ${
+                    activeTab === 'studio' && studioSubTab === 'gear' ? 'bg-[#D95D24] text-white' : 'bg-white border border-[#E8E4DC] text-[#1A1F1C] hover:border-[#D95D24]'
+                  }`}
+                >
+                  <Tractor className="w-3.5 h-3.5 shrink-0" />
+                  <span className="xl:hidden">Tractor</span>
+                  <span className="hidden xl:inline">Tractor &amp; Gear</span>
                 </button>
                 {farmerToolTabs.map(({ id, shortLabel, Icon }) => (
                   <button
@@ -2037,6 +2074,44 @@ export default function App() {
                   </div>
                 </button>
               ))}
+            </div>
+
+            <div className="border-t border-[#F0ECE4] pt-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs sm:text-sm font-extrabold uppercase tracking-wide text-[#5B645F]">
+                  Farmer Operations, Rentals &amp; Bulk Trade Tools
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setListHarvestOpen(true)}
+                  className="px-3.5 py-1.5 rounded-full bg-[#D95D24] hover:bg-[#B84A19] text-white text-[11px] font-extrabold inline-flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Publish New Harvest
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3">
+                {[
+                  { id: 'gear', title: 'Tractor & Gear Share', sub: 'Book or rent equipment', Icon: Tractor, tone: 'bg-[#FFF7ED] text-[#9A3412] border-[#FED7AA]' },
+                  { id: 'orders', title: 'Orders & Escrow OTP', sub: 'Confirm dispatch & payout', Icon: PackageCheck, tone: 'bg-[#EAF5EE] text-[#1B6B3A] border-[#CBE7D5]' },
+                  { id: 'inventory', title: 'Harvest Inventory', sub: 'Edit price, restock, pause', Icon: Sprout, tone: 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]' },
+                  { id: 'ledger', title: 'Khata Ledger & Pooling', sub: 'KCC bank PDF & tempo share', Icon: FileText, tone: 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]' },
+                  { id: 'rfqs', title: 'B2B Bulk RFQs', sub: 'Quote hostels & bulk buyers', Icon: TrendingUp, tone: 'bg-[#EEF2FF] text-[#4338CA] border-[#C7D2FE]' },
+                  { id: 'kyc', title: 'FPO & Organic KYC', sub: 'UPI payout & PGS badge', Icon: ShieldCheck, tone: 'bg-[#FAF8F5] text-[#1A1F1C] border-[#DCD7CD]' },
+                ].map(({ id, title, sub, Icon, tone }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => openFarmerFeature('studio', title, id)}
+                    className="p-3 rounded-2xl border border-[#E8E4DC] bg-white hover:border-[#1B6B3A] hover:shadow-sm transition text-left flex flex-col gap-1.5 min-w-0"
+                  >
+                    <div className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${tone}`}>
+                      <Icon className="w-4 h-4" />
+                    </div>
+                    <div className="text-xs font-extrabold text-[#1A1F1C] leading-snug">{title}</div>
+                    <div className="text-[10px] text-[#5B645F] leading-tight">{sub}</div>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </section>
@@ -2416,6 +2491,9 @@ export default function App() {
 
       {activeTab === 'studio' && (isFarmer || isAdmin) && (
         <FarmerStudioPage
+          initialSubTab={studioSubTab}
+          onSubTabChange={setStudioSubTab}
+          refreshKey={studioRefreshKey}
           onOpenListHarvest={() => setListHarvestOpen(true)}
           onNotify={notify}
           onReloadListings={reloadListings}
@@ -2980,6 +3058,7 @@ export default function App() {
                 });
                 if (d.listing) {
                   setListings((prev) => [d.listing, ...prev]);
+                  setStudioRefreshKey((k) => k + 1);
                   notify('success', `${d.listing.crop} published to Siddha-Vyapar!`);
                 }
                 setNewCrop('');

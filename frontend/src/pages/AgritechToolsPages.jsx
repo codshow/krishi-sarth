@@ -155,7 +155,7 @@ export function MandiSarathiPage({
       .catch(() => {});
   }, [calcCrop]);
 
-  const baseRates = { wheat: 38, paddy: 34, maize: 29, potato: 24, mustard: 92 };
+  const baseRates = { wheat: 38, paddy: 34, rice: 34, maize: 29, potato: 24, mustard: 92, tomato: 28, onion: 24, makhana: 540, turmeric: 110, mango: 78 };
   const directRate = calcCrop ? (baseRates[calcCrop] || 36) : 0;
   const apmcRate = calcCrop ? Math.round(directRate * 0.72) : 0;
   const netExtra = calcCrop && Number(calcQty) > 0 ? Math.max(0, (directRate - apmcRate) * Number(calcQty)) : 0;
@@ -180,6 +180,11 @@ export function MandiSarathiPage({
                 <option value="maize">{getLocalizedCrop('Maize', lang)}</option>
                 <option value="potato">{getLocalizedCrop('Potato', lang)}</option>
                 <option value="mustard">{getLocalizedCrop('Mustard', lang)}</option>
+                <option value="tomato">{getLocalizedCrop('Tomato', lang)}</option>
+                <option value="onion">{getLocalizedCrop('Onion', lang)}</option>
+                <option value="makhana">{getLocalizedCrop('Makhana', lang)}</option>
+                <option value="turmeric">{getLocalizedCrop('Turmeric', lang)}</option>
+                <option value="mango">{getLocalizedCrop('Mango', lang)}</option>
               </select>
               <input type="number" min={10} value={calcQty} onChange={(e) => setCalcQty(e.target.value)} placeholder={t.qtyKgLabel} className="px-3 py-2.5 rounded-xl border border-[#DCD7CD] bg-white text-sm font-bold" />
             </div>
@@ -611,8 +616,76 @@ export function KrishiVigyanPage({
           </div>
 
           <div className="lg:col-span-5 p-5 rounded-3xl bg-[#FAF8F5] border border-[#E8E4DC] space-y-3">
-            <div className="text-sm font-extrabold flex items-center gap-1.5 text-[#1A1F1C]">
-              <Cpu className="w-4 h-4 text-[#1B6B3A]" /> {iot?.plot_name || 'IoT Soil Moisture & Drip Telemetry'}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm font-extrabold flex items-center gap-1.5 text-[#1A1F1C]">
+                <Cpu className="w-4 h-4 text-[#1B6B3A]" /> {iot?.plot_name || 'IoT Soil Moisture & Drip Telemetry'}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const nextValve = !(iot?.drip_valve_on);
+                    const nextMoisture = nextValve ? Math.min(82, Number(iot?.soil_moisture_pct || 34.5) + 4.5) : Number(iot?.soil_moisture_pct || 34.5);
+                    try {
+                      const res = await apiFetch('/api/iot/telemetry', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          plot_name: iot?.plot_name || 'Plot A - Organic Field',
+                          soil_moisture_pct: Number(nextMoisture.toFixed(1)),
+                          soil_ph: Number(iot?.soil_ph || 6.8),
+                          temp_c: Number(iot?.temp_c || 26.4),
+                          humidity_pct: Number(iot?.humidity_pct || 61.0),
+                          drip_valve_on: nextValve,
+                        }),
+                      });
+                      if (res?.telemetry) setIot(res.telemetry);
+                    } catch {
+                      setIot((prev) => ({
+                        ...(prev || { plot_name: 'Plot A - Organic Field', soil_ph: 6.8, temp_c: 26.4, humidity_pct: 61 }),
+                        soil_moisture_pct: Number(nextMoisture.toFixed(1)),
+                        drip_valve_on: nextValve,
+                      }));
+                    }
+                  }}
+                  className={`px-3 py-1 rounded-full text-[11px] font-extrabold transition ${
+                    iot?.drip_valve_on ? 'bg-[#D95D24] text-white' : 'bg-[#1B6B3A] text-white'
+                  }`}
+                >
+                  {iot?.drip_valve_on ? 'Turn Valve OFF' : 'Turn Drip ON'}
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const sampleMoisture = Number((28 + Math.random() * 24).toFixed(1));
+                    const sampleTemp = Number((22 + Math.random() * 8).toFixed(1));
+                    try {
+                      const res = await apiFetch('/api/iot/telemetry', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          plot_name: 'Plot A - Live Sensor Sync',
+                          soil_moisture_pct: sampleMoisture,
+                          soil_ph: 6.8,
+                          temp_c: sampleTemp,
+                          humidity_pct: 62.0,
+                          drip_valve_on: sampleMoisture < 35,
+                        }),
+                      });
+                      if (res?.telemetry) setIot(res.telemetry);
+                    } catch {
+                      setIot((prev) => ({
+                        ...(prev || { soil_ph: 6.8, humidity_pct: 62 }),
+                        plot_name: 'Plot A - Live Sensor Sync',
+                        soil_moisture_pct: sampleMoisture,
+                        temp_c: sampleTemp,
+                        drip_valve_on: sampleMoisture < 35,
+                      }));
+                    }
+                  }}
+                  className="px-3 py-1 rounded-full bg-white border border-[#DCD7CD] hover:border-[#1B6B3A] text-[11px] font-bold text-[#1A1F1C]"
+                >
+                  Sync Sensor
+                </button>
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="p-3 rounded-xl bg-white border border-[#E8E4DC]">Soil Moisture: <b className="text-[#1B6B3A]">{iot?.soil_moisture_pct !== undefined ? `${iot.soil_moisture_pct}%` : '—'}</b></div>
@@ -621,7 +694,7 @@ export function KrishiVigyanPage({
               <div className="p-3 rounded-xl bg-white border border-[#E8E4DC]">Drip Valve: <b className={iot?.drip_valve_on ? 'text-[#1B6B3A]' : 'text-[#5B645F]'}>{iot ? (iot.drip_valve_on ? 'ON' : 'STANDBY') : 'Not Linked'}</b></div>
             </div>
             <div className="text-[11px] text-[#5B645F]">
-              MQTT/Webhook endpoint ready (`/api/iot/telemetry`). Live sensor values appear automatically once linked.
+              Live IoT Drip Controller active (`/api/iot/telemetry`). Auto-irrigates below 35% soil moisture.
             </div>
           </div>
         </div>

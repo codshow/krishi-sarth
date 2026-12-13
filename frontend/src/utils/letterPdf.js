@@ -5,9 +5,7 @@ export const downloadFormalLetterPdf = ({ title, recipient, subject, body, appli
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;');
   const win = window.open('', '_blank', 'width=820,height=920');
-  if (!win) return false;
-  const formattedBody = esc(body || '').replace(/\n/g, '<br/>');
-  win.document.write(`<!DOCTYPE html>
+  const htmlDoc = `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8" />
@@ -41,7 +39,24 @@ export const downloadFormalLetterPdf = ({ title, recipient, subject, body, appli
   </div>
   <script>window.onload = function() { setTimeout(function() { window.print(); }, 250); };</script>
 </body>
-</html>`);
+</html>`;
+  if (!win) {
+    try {
+      const blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Krishi-Sarthi_${String(title || 'Application').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40)}.html`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  win.document.write(htmlDoc);
   win.document.close();
   return true;
 };

@@ -442,19 +442,70 @@ class KrishiSarthiApiTests(unittest.TestCase):
         self.assertEqual(ledger_pdf.status_code, 200)
         self.assertTrue(ledger_pdf.content.startswith(b"%PDF"))
 
-        # Weather & Mandi Trends & Schemes Calendar
+        # Mandi comparison & trends resolve non-paddy crops accurately (e.g. Tomato & Makhana)
+        m_tom = self.client.get("/api/mandi-comparison?crop=Organic%20Tomato&quantity_qtl=5")
+        self.assertEqual(m_tom.status_code, 200)
+        self.assertEqual(m_tom.json()["msp"], 1950)
+        tr_mak = self.client.get("/api/mandi-trends?crop=Makhana")
+        self.assertEqual(tr_mak.status_code, 200)
+        self.assertEqual(tr_mak.json()["msp"], 42000.0)
+
+        # Weather & Mandi Trends & Schemes Calendar & IoT Drip Telemetry
         self.assertEqual(self.client.get("/api/mandi-trends?crop=wheat").status_code, 200)
         self.assertEqual(self.client.get("/api/schemes/calendar").status_code, 200)
         self.assertEqual(self.client.get("/api/weather?location=Madhepura").status_code, 200)
+        iot_post = self.client.post(
+            "/api/iot/telemetry",
+            headers=farmer_hdr,
+            json={"plot_name": "Plot B", "soil_moisture_pct": 31.2, "soil_ph": 6.7, "temp_c": 24.5, "humidity_pct": 58.0, "drip_valve_on": True},
+        )
+        self.assertEqual(iot_post.status_code, 200)
+        self.assertTrue(iot_post.json()["telemetry"]["drip_valve_on"])
+        iot_get = self.client.get("/api/iot/telemetry", headers=farmer_hdr)
+        self.assertEqual(iot_get.status_code, 200)
+        self.assertEqual(iot_get.json()["telemetry"]["plot_name"], "Plot B")
 
-        # RFQ, Gear Rental, Chaupal, Reviews, Wishlist, Subscriptions & Admin
+        # Seeded B2B RFQs exist by default + Farmer inventory tracks is_mine
+        seed_rfqs = self.client.get("/api/rfqs").json()["rfqs"]
+        self.assertGreaterEqual(len(seed_rfqs), 4)
+        inv_res = self.client.get("/api/farmer/listings", headers=farmer_hdr).json()
+        self.assertGreaterEqual(inv_res["mine_count"], 1)
+        self.assertTrue(inv_res["listings"][0]["is_mine"])
+
+        # RFQ, Gear Rental Create/Book/List/Toggle/Cancel, Chaupal, Reviews, Wishlist, Subscriptions & Admin
         rfq = self.client.post("/api/rfqs", headers=cust_hdr, json={"crop": "Tomato", "quantity_kg": 100, "delivery_city": "Patna", "max_price_per_kg": 30}).json()["rfq"]
         bid = self.client.post(f"/api/rfqs/{rfq['id']}/bids", headers=farmer_hdr, json={"price_per_kg": 27, "delivery_days": 1}).json()["bid"]
         self.assertEqual(self.client.post(f"/api/rfqs/{rfq['id']}/accept/{bid['id']}", headers=cust_hdr).json()["rfq"]["status"], "awarded")
 
         gear = self.client.get("/api/gear-rentals").json()["gear"]
         self.assertGreater(len(gear), 0)
-        self.assertEqual(self.client.post(f"/api/gear-rentals/{gear[0]['id']}/book", headers=farmer_hdr, json={"start_date": "2026-12-20", "days": 2}).status_code, 200)
+        new_gear = self.client.post(
+            "/api/gear-rentals",
+            headers=farmer_hdr,
+            json={"title": "Swaraj 744 Tractor", "category": "Tractor & Tillage", "location": "Madhepura, Bihar", "rate_per_day": 950, "specs": "48HP with cultivator"},
+        )
+        self.assertEqual(new_gear.status_code, 200)
+        new_gid = new_gear.json()["gear"]["id"]
+        toggled_off = self.client.post(f"/api/gear-rentals/{new_gid}/toggle", headers=farmer_hdr)
+        self.assertEqual(toggled_off.status_code, 200)
+        self.assertEqual(toggled_off.json()["gear"]["available"], 0)
+        # Booking a paused equipment fails with 400
+        self.assertEqual(
+            self.client.post(f"/api/gear-rentals/{new_gid}/book", headers=farmer_hdr, json={"start_date": "2026-12-20", "days": 2}).status_code,
+            400,
+        )
+        self.assertEqual(self.client.post(f"/api/gear-rentals/{new_gid}/toggle", headers=farmer_hdr).json()["gear"]["available"], 1)
+
+        bk_res = self.client.post(f"/api/gear-rentals/{gear[0]['id']}/book", headers=farmer_hdr, json={"start_date": "2026-12-20", "days": 2})
+        self.assertEqual(bk_res.status_code, 200)
+        bk_id = bk_res.json()["booking"]["id"]
+        my_bks = self.client.get("/api/gear-bookings", headers=farmer_hdr)
+        self.assertEqual(my_bks.status_code, 200)
+        self.assertTrue(any(b["id"] == bk_id for b in my_bks.json()["bookings"]))
+        self.assertEqual(self.client.get("/api/gear-rentals/bookings", headers=farmer_hdr).status_code, 200)
+        cancel_bk = self.client.post(f"/api/gear-bookings/{bk_id}/cancel", headers=farmer_hdr)
+        self.assertEqual(cancel_bk.status_code, 200)
+        self.assertEqual(cancel_bk.json()["booking"]["status"], "cancelled")
 
         post = self.client.post("/api/chaupal", headers=farmer_hdr, json={"title": "Test Tip", "content": "Use Neem Cake", "language": "hi"}).json()["post"]
         self.assertEqual(self.client.post(f"/api/chaupal/{post['id']}/reply", headers=cust_hdr, json={"content": "Helpful!", "language": "en"}).status_code, 200)

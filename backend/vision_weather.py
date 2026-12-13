@@ -5,7 +5,7 @@ from typing import Optional
 
 import requests
 from agents import LANG_CODE_MAP
-from tools import MANDI_DATA
+from tools import MANDI_DATA, resolve_mandi_crop
 
 LOCATION_COORDS = {
     "madhepura": (25.92, 86.79),
@@ -194,7 +194,7 @@ def diagnose_crop_image(image_bytes: bytes, mime_type: str, mode: str, language_
 
 def get_mandi_price_trends(crop: str = "wheat") -> dict:
     """Return 14-point price history comparing APMC Mandi rate vs Direct Siddha-Vyapar price."""
-    key = (crop or "wheat").strip().lower()
+    key = resolve_mandi_crop(crop)
     prices = MANDI_DATA.get(key, MANDI_DATA["wheat"])
     msp = float(prices.get("MSP", 2300))
     mandi_avg = sum(v for k, v in prices.items() if k != "MSP") / max(1, len(prices) - 1)

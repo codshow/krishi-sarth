@@ -2,11 +2,32 @@ from datetime import datetime
 
 MANDI_DATA = {
     "paddy": {"Madhepura": 2320, "Patna": 2360, "Haldia": 2380, "Kolkata": 2410, "MSP": 2300},
+    "rice": {"Madhepura": 2320, "Patna": 2360, "Haldia": 2380, "Kolkata": 2410, "MSP": 2300},
     "wheat": {"Madhepura": 2450, "Patna": 2510, "Haldia": 2540, "Kolkata": 2580, "MSP": 2425},
     "maize": {"Madhepura": 2180, "Patna": 2230, "Haldia": 2260, "Kolkata": 2290, "MSP": 2225},
     "potato": {"Madhepura": 1450, "Patna": 1520, "Haldia": 1480, "Kolkata": 1560, "MSP": 1400},
     "mustard": {"Madhepura": 5720, "Patna": 5810, "Haldia": 5850, "Kolkata": 5900, "MSP": 5650},
+    "tomato": {"Madhepura": 2150, "Patna": 2380, "Haldia": 2420, "Kolkata": 2560, "MSP": 1950},
+    "onion": {"Madhepura": 2050, "Patna": 2220, "Haldia": 2290, "Kolkata": 2410, "MSP": 1900},
+    "makhana": {"Madhepura": 44500, "Patna": 46800, "Haldia": 47200, "Kolkata": 49500, "MSP": 42000},
+    "turmeric": {"Madhepura": 8900, "Patna": 9250, "Haldia": 9400, "Kolkata": 9800, "MSP": 8500},
+    "garlic": {"Madhepura": 10200, "Patna": 10800, "Haldia": 11100, "Kolkata": 11600, "MSP": 9600},
+    "ginger": {"Madhepura": 5800, "Patna": 6150, "Haldia": 6300, "Kolkata": 6550, "MSP": 5500},
+    "mango": {"Madhepura": 5200, "Patna": 5700, "Haldia": 5900, "Kolkata": 6200, "MSP": 4900},
+    "banana": {"Madhepura": 2400, "Patna": 2650, "Haldia": 2700, "Kolkata": 2900, "MSP": 2200},
+    "peas": {"Madhepura": 3100, "Patna": 3450, "Haldia": 3520, "Kolkata": 3700, "MSP": 2950},
+    "brinjal": {"Madhepura": 1850, "Patna": 2050, "Haldia": 2120, "Kolkata": 2280, "MSP": 1750},
 }
+
+
+def resolve_mandi_crop(crop: str) -> str:
+    low = (crop or "paddy").strip().lower()
+    if low in MANDI_DATA:
+        return low
+    for key in MANDI_DATA:
+        if key in low:
+            return key
+    return "wheat" if "wheat" in low else "paddy"
 
 SCHEMES_DB = [
     {
@@ -110,7 +131,7 @@ INITIAL_LISTINGS = [
 ]
 
 def get_mandi_comparison(crop: str, quantity_qtl: float):
-    crop_key = crop.strip().lower()
+    crop_key = resolve_mandi_crop(crop)
     prices = MANDI_DATA.get(crop_key, MANDI_DATA["paddy"])
     msp = prices["MSP"]
     markets = []
