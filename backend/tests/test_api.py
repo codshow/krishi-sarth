@@ -603,6 +603,45 @@ class KrishiSarthiApiTests(unittest.TestCase):
 
         self.assertEqual(self.client.delete(f"/api/listings/{lid}", headers=farmer_hdr).status_code, 200)
 
+    def test_postgres_sql_translation_and_farmer_listings_sorted_first(self):
+        # Verify Postgres SQL translator handles AUTOINCREMENT, ?, PRAGMA, ROUND, and RETURNING id
+        sql_ddl, exp_id = main.db._translate_sql_for_pg(
+            "CREATE TABLE IF NOT EXISTS listings (id INTEGER PRIMARY KEY AUTOINCREMENT, crop TEXT DEFAULT '?')"
+        )
+        self.assertIn("SERIAL PRIMARY KEY", sql_ddl)
+        self.assertIn("DEFAULT '?'", sql_ddl)
+        self.assertFalse(exp_id)
+
+        sql_ins, exp_ins_id = main.db._translate_sql_for_pg(
+            "INSERT INTO listings (farmer, crop) VALUES (?, ?)"
+        )
+        self.assertEqual(sql_ins, "INSERT INTO listings (farmer, crop) VALUES (%s, %s) RETURNING id")
+        self.assertTrue(exp_ins_id)
+
+        sql_upd, _ = main.db._translate_sql_for_pg(
+            "UPDATE listings SET quantity_kg = round(quantity_kg - ?, 2) WHERE id = ?"
+        )
+        self.assertEqual(
+            sql_upd,
+            "UPDATE listings SET quantity_kg = ROUND((quantity_kg - %s)::numeric, 2) WHERE id = %s",
+        )
+
+        # Farmer-published listing appears at the top of /api/listings (before seeded listings)
+        farmer_hdr = self._auth_header("kundan@example.com", "farmer", "Kundan Yadav")
+        created = self.client.post(
+            "/api/listings",
+            headers=farmer_hdr,
+            json={"farmer": "Kundan Yadav", "crop": "Kundan Organic Guava", "price_per_kg": 60, "quantity_kg": 40, "location": "Madhepura, Bihar", "organic": True},
+        )
+        self.assertEqual(created.status_code, 200)
+        new_id = created.json()["listing"]["id"]
+
+        all_listings = self.client.get("/api/listings").json()["listings"]
+        self.assertEqual(all_listings[0]["id"], new_id)
+        self.assertEqual(all_listings[0]["farmer"], "Kundan Yadav")
+
+        self.assertEqual(self.client.delete(f"/api/listings/{new_id}", headers=farmer_hdr).status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

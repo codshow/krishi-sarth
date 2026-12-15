@@ -12,3 +12,4 @@ PyJWT
 twilio
 pytest
 httpx
+psycopg2-binary

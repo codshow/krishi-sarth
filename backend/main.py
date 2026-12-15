@@ -903,7 +903,7 @@ def build_deal_alert_html(customer_name: str, deals: list) -> str:
 # ---------------------------------------------------------------------------
 @app.get("/healthz")
 def healthz():
-    return {"status": "healthy", "version": "4.0.0"}
+    return {"status": "healthy", "version": "4.0.0", "db": "postgresql" if db.is_postgres_mode() else "sqlite"}
 
 
 @app.get("/")

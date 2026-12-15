@@ -2,22 +2,199 @@ import hashlib
 import hmac
 import os
 import random
+import re
 import sqlite3
 import threading
 from datetime import datetime, timezone
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 _DB_PATH = os.getenv("KRISHI_DB_PATH", os.path.join(os.path.dirname(__file__), "krishi_sarthi.db"))
 _LOCK = threading.RLock()
-_CONN: Optional[sqlite3.Connection] = None
+_CONN: Optional[Any] = None
+
+_SERIAL_TABLES = {
+    "listings",
+    "cart_items",
+    "subscriptions",
+    "rfqs",
+    "rfq_bids",
+    "gear_rentals",
+    "gear_bookings",
+    "chaupal_posts",
+    "chaupal_replies",
+    "iot_telemetry",
+}
 
 
-def _get_conn() -> sqlite3.Connection:
+def get_database_url() -> str:
+    url = (os.getenv("DATABASE_URL") or "").strip()
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://") :]
+    return url
+
+
+def is_postgres_mode() -> bool:
+    return bool(get_database_url())
+
+
+def _qmarks_to_pct_s(sql: str) -> str:
+    """Replace SQLite '?' placeholders with '%s' outside single-quoted string literals."""
+    out = []
+    in_quote = False
+    i = 0
+    n = len(sql)
+    while i < n:
+        ch = sql[i]
+        if ch == "'":
+            out.append(ch)
+            if in_quote and i + 1 < n and sql[i + 1] == "'":
+                out.append("'")
+                i += 2
+                continue
+            in_quote = not in_quote
+        elif ch == "?" and not in_quote:
+            out.append("%s")
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _translate_sql_for_pg(sql: str) -> tuple[str, bool]:
+    """Translate SQLite-flavored SQL into PostgreSQL-compatible SQL. Returns (pg_sql, expects_returning_id)."""
+    s = sql.strip()
+    pragma_match = re.match(r"^PRAGMA\s+table_info\(\s*([A-Za-z0-9_]+)\s*\)\s*;?$", s, re.IGNORECASE)
+    if pragma_match:
+        tbl = pragma_match.group(1).lower()
+        return (
+            f"SELECT column_name AS name FROM information_schema.columns "
+            f"WHERE table_schema = 'public' AND table_name = '{tbl}'",
+            False,
+        )
+
+    s = re.sub(r"\bINTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT\b", "SERIAL PRIMARY KEY", s, flags=re.IGNORECASE)
+    s = re.sub(
+        r"\bround\(\s*quantity_kg\s*([+-])\s*\?\s*,\s*2\s*\)",
+        r"ROUND((quantity_kg \1 %s)::numeric, 2)",
+        s,
+        flags=re.IGNORECASE,
+    )
+    s = _qmarks_to_pct_s(s)
+
+    expects_id = False
+    ins_match = re.match(r"^\s*INSERT\s+INTO\s+([A-Za-z0-9_]+)\b", s, re.IGNORECASE)
+    if ins_match and "RETURNING" not in s.upper():
+        tbl_name = ins_match.group(1).lower()
+        if tbl_name in _SERIAL_TABLES and not re.search(r"\(\s*id\s*,", s, re.IGNORECASE):
+            s = s.rstrip(";") + " RETURNING id"
+            expects_id = True
+    return s, expects_id
+
+
+class _PgCursorWrapper:
+    def __init__(self, cur, lastrowid: Optional[int] = None):
+        self._cur = cur
+        self.lastrowid = lastrowid
+        self.rowcount = cur.rowcount
+
+    def fetchone(self):
+        return self._cur.fetchone()
+
+    def fetchall(self):
+        return self._cur.fetchall()
+
+
+class _PgConnWrapper:
+    """Thin sqlite3.Connection-compatible wrapper around a psycopg2 connection."""
+
+    def __init__(self, dsn: str):
+        self._dsn = dsn
+        self._conn = self._connect()
+
+    def _connect(self):
+        import psycopg2
+        import psycopg2.extras
+
+        return psycopg2.connect(self._dsn, cursor_factory=psycopg2.extras.RealDictCursor)
+
+    def _ensure_alive(self):
+        if self._conn is None or self._conn.closed != 0:
+            self._conn = self._connect()
+            return
+        try:
+            with self._conn.cursor() as cur:
+                cur.execute("SELECT 1")
+        except Exception:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+            self._conn = self._connect()
+
+    def __enter__(self):
+        self._ensure_alive()
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if exc_type is not None:
+            try:
+                self._conn.rollback()
+            except Exception:
+                pass
+        else:
+            self._conn.commit()
+        return False
+
+    def execute(self, sql: str, params: tuple = ()):
+        if re.match(r"^\s*PRAGMA\s+journal_mode", sql, re.IGNORECASE):
+            return self
+        pg_sql, expects_id = _translate_sql_for_pg(sql)
+        self._ensure_alive()
+        cur = self._conn.cursor()
+        cur.execute(pg_sql, params or None)
+        lastrowid = None
+        if expects_id:
+            row = cur.fetchone()
+            if row is not None:
+                lastrowid = row["id"]
+        return _PgCursorWrapper(cur, lastrowid=lastrowid)
+
+    def executemany(self, sql: str, seq_of_params):
+        rows = list(seq_of_params)
+        if not rows:
+            return self
+        pg_sql, _ = _translate_sql_for_pg(sql)
+        pg_sql = re.sub(r"\s+RETURNING\s+id\s*$", "", pg_sql, flags=re.IGNORECASE)
+        self._ensure_alive()
+        import psycopg2.extras
+
+        cur = self._conn.cursor()
+        if "VALUES" in pg_sql.upper() and "%s" in pg_sql:
+            # Fast batch insert via execute_values when SQL uses standard VALUES (%s, ...)
+            m = re.match(r"^(.*\bVALUES\s*)\(([^)]+)\)(.*)$", pg_sql, flags=re.IGNORECASE | re.DOTALL)
+            if m:
+                prefix, placeholders, suffix = m.group(1), m.group(2), m.group(3)
+                if all(p.strip() == "%s" for p in placeholders.split(",")):
+                    psycopg2.extras.execute_values(cur, f"{prefix}%s{suffix}", rows, page_size=500)
+                    return _PgCursorWrapper(cur)
+        psycopg2.extras.execute_batch(cur, pg_sql, rows, page_size=250)
+        return _PgCursorWrapper(cur)
+
+    def commit(self):
+        if self._conn and self._conn.closed == 0:
+            self._conn.commit()
+
+
+def _get_conn() -> Any:
     global _CONN
     if _CONN is None:
-        _CONN = sqlite3.connect(_DB_PATH, check_same_thread=False)
-        _CONN.row_factory = sqlite3.Row
-        _CONN.execute("PRAGMA journal_mode=WAL;")
+        dsn = get_database_url()
+        if dsn:
+            _CONN = _PgConnWrapper(dsn)
+        else:
+            _CONN = sqlite3.connect(_DB_PATH, check_same_thread=False)
+            _CONN.row_factory = sqlite3.Row
+            _CONN.execute("PRAGMA journal_mode=WAL;")
     return _CONN
 
 
@@ -343,7 +520,7 @@ def init_db(seed_listings: list) -> None:
                 """
             )
             if seed_listings:
-                existing_ids = {r[0] for r in conn.execute("SELECT id FROM listings").fetchall()}
+                existing_ids = {r["id"] for r in conn.execute("SELECT id FROM listings").fetchall()}
                 missing_seeds = [item for item in seed_listings if item["id"] not in existing_ids]
                 if missing_seeds:
                     conn.executemany(
@@ -368,6 +545,10 @@ def init_db(seed_listings: list) -> None:
                             for item in missing_seeds
                         ],
                     )
+                if is_postgres_mode():
+                    conn.execute(
+                        "SELECT setval(pg_get_serial_sequence('listings', 'id'), COALESCE((SELECT MAX(id) FROM listings), 1))"
+                    )
                 seed_img_map = {item["id"]: item.get("image_url", "") for item in seed_listings if item.get("image_url")}
                 bad_urls = (
                     "https://images.unsplash.com/photo-1587049352846-4a222e784d38?auto=format&fit=crop&w=800&q=80",
@@ -389,7 +570,7 @@ def init_db(seed_listings: list) -> None:
                         conn.execute("UPDATE listings SET image_url = ? WHERE id = ?", (new_u, br["id"]))
 
 
-def _row_to_listing(row: sqlite3.Row) -> dict:
+def _row_to_listing(row: Any) -> dict:
     d = dict(row)
     d["organic"] = bool(d["organic"])
     d["paused"] = bool(d.get("paused", 0))
@@ -405,7 +586,11 @@ def get_listings(organic_only: bool = False, include_paused: bool = False) -> li
         if not include_paused:
             clauses.append("COALESCE(paused, 0) = 0")
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        sql = f"SELECT * FROM listings {where_sql} ORDER BY id ASC"
+        sql = (
+            f"SELECT * FROM listings {where_sql} "
+            "ORDER BY CASE WHEN COALESCE(owner_email, '') != '' THEN 0 ELSE 1 END, "
+            "CASE WHEN COALESCE(owner_email, '') != '' THEN -id ELSE id END ASC"
+        )
         return [_row_to_listing(r) for r in conn.execute(sql).fetchall()]
 
 
