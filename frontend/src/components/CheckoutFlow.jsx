@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { X, ArrowLeft, Lock, CheckCircle2, ShieldCheck, Recycle, Truck, QrCode } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { getLocalizedCrop } from '../data/languages';
 import { downloadOfficialBillPdf } from '../utils/invoicePdf';
+import { lookupIndianPinCode } from '../utils/location';
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -48,9 +49,34 @@ export default function CheckoutFlow({
   onOpenTrace,
   onNotify,
 }) {
+  const [checkoutPin, setCheckoutPin] = useState('');
+  const [checkoutPinStatus, setCheckoutPinStatus] = useState('');
   const isCartMode = !buyItem && cartCheckoutItems.length > 0;
   const activeTarget = buyItem || cartCheckoutItems[0] || null;
   if (!activeTarget && !confirmedOrder) return null;
+
+  const handleCheckoutPinChange = async (rawVal) => {
+    const clean = rawVal.replace(/\D/g, '').slice(0, 6);
+    setCheckoutPin(clean);
+    setCheckoutPinStatus('');
+    if (clean.length < 6) return;
+    setCheckoutPinStatus('Looking up PIN...');
+    try {
+      const info = await lookupIndianPinCode(clean);
+      const areaParts = [info.city, info.district, info.state].filter(Boolean);
+      const areaSuffix = `${areaParts.join(', ')} - ${clean}`;
+      const current = String(buyerAddress || '').trim();
+      if (!current) {
+        setBuyerAddress(areaSuffix);
+      } else if (!current.includes(clean)) {
+        const cleanedPrefix = current.replace(/,\s*$/, '');
+        setBuyerAddress(`${cleanedPrefix}, ${areaSuffix}`);
+      }
+      setCheckoutPinStatus(`✓ ${areaParts.join(', ')}`);
+    } catch {
+      setCheckoutPinStatus('PIN not found — enter full address');
+    }
+  };
 
   const safeQty = buyItem
     ? buyQty === '' || buyQty === null || buyQty === undefined
@@ -107,7 +133,19 @@ export default function CheckoutFlow({
                     onClick={() => {
                       if (activeAddress.recipientName) setBuyerName(activeAddress.recipientName);
                       if (activeAddress.recipientPhone) setBuyerPhone(activeAddress.recipientPhone);
-                      if (activeAddress.fullAddress) setBuyerAddress(activeAddress.fullAddress);
+                      if (activeAddress.pincode) setCheckoutPin(activeAddress.pincode);
+                      if (activeAddress.fullAddress) {
+                        const suffix = [activeAddress.city, activeAddress.district, activeAddress.state]
+                          .filter(Boolean)
+                          .join(', ');
+                        const pinPart = activeAddress.pincode ? ` - ${activeAddress.pincode}` : '';
+                        const base = activeAddress.fullAddress.trim();
+                        const combined =
+                          suffix && !base.toLowerCase().includes((activeAddress.city || '').toLowerCase())
+                            ? `${base}, ${suffix}${pinPart}`
+                            : `${base}${pinPart && !base.includes(activeAddress.pincode) ? pinPart : ''}`;
+                        setBuyerAddress(combined);
+                      }
                     }}
                     className="px-2.5 py-1 rounded-full bg-[#EAF5EE] text-[#1B6B3A] font-extrabold shrink-0"
                   >
@@ -130,7 +168,22 @@ export default function CheckoutFlow({
               </div>
 
               {deliveryMode === 'delivery' && (
-                <input value={buyerAddress} onChange={(e) => setBuyerAddress(e.target.value)} placeholder="Complete Delivery Address *" className="w-full px-3 py-2 rounded-xl border border-[#DCD7CD] text-xs sm:text-sm" />
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <input
+                      value={checkoutPin}
+                      onChange={(e) => handleCheckoutPinChange(e.target.value)}
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="PIN Code (6 digits to auto-fill)"
+                      className="w-44 sm:w-52 px-3 py-1.5 rounded-xl border border-[#1B6B3A]/60 bg-[#FAF8F5] text-xs font-bold tracking-wider"
+                    />
+                    {checkoutPinStatus && (
+                      <span className="text-[11px] font-semibold text-[#1B6B3A] truncate">{checkoutPinStatus}</span>
+                    )}
+                  </div>
+                  <input value={buyerAddress} onChange={(e) => setBuyerAddress(e.target.value)} placeholder="Complete Delivery Address *" className="w-full px-3 py-2 rounded-xl border border-[#DCD7CD] text-xs sm:text-sm" />
+                </div>
               )}
 
               <div className={`grid ${!isCartMode && buyItem ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>

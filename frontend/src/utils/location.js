@@ -358,3 +358,53 @@ export const checkLocationDeliverable = (item, activeAddr) => {
     estKm: 250,
   };
 };
+
+/**
+ * Reverse lookup an Indian 6-digit PIN code into City/Block, District, State, and Post Office localities.
+ * Tries official India Post API first and falls back to OpenStreetMap Nominatim.
+ */
+export const lookupIndianPinCode = async (rawPin) => {
+  const pin = String(rawPin || '').replace(/\D/g, '').slice(0, 6);
+  if (pin.length !== 6) {
+    throw new Error('Enter a valid 6-digit Indian PIN code.');
+  }
+
+  try {
+    const res = await fetch(`https://api.postalpincode.in/pincode/${pin}`);
+    if (res.ok) {
+      const data = await res.json();
+      const entry = Array.isArray(data) ? data[0] : null;
+      const offices = Array.isArray(entry?.PostOffice) ? entry.PostOffice : [];
+      if (entry?.Status === 'Success' && offices.length > 0) {
+        const primary = offices[0];
+        const block = primary.Block && primary.Block !== 'NA' ? primary.Block : '';
+        const city = block || primary.Division || primary.Name || primary.District || '';
+        const district = primary.District || '';
+        const state = primary.State || '';
+        const localities = Array.from(
+          new Set(offices.map((o) => String(o.Name || '').trim()).filter(Boolean))
+        ).slice(0, 8);
+        return { pincode: pin, city, district, state, localities };
+      }
+    }
+  } catch {
+    // Fall back to OpenStreetMap Nominatim
+  }
+
+  const nomRes = await fetch(
+    `https://nominatim.openstreetmap.org/search?postalcode=${encodeURIComponent(pin)}&country=India&format=json&addressdetails=1&limit=1`
+  );
+  if (nomRes.ok) {
+    const list = await nomRes.json();
+    const first = Array.isArray(list) ? list[0] : null;
+    const addr = first?.address || {};
+    const city = addr.city || addr.town || addr.village || addr.county || addr.state_district || '';
+    const district = addr.state_district || addr.county || city;
+    const state = addr.state || '';
+    if (city || district || state) {
+      return { pincode: pin, city, district, state, localities: city ? [city] : [] };
+    }
+  }
+
+  throw new Error(`No postal details found for PIN ${pin}.`);
+};

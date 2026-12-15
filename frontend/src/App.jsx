@@ -15,7 +15,7 @@ import {
 import {
   FALLBACK_LISTINGS, getCropImage, makeCropSvgFallback
 } from './data/fallbackListings';
-import { checkLocationDeliverable } from './utils/location';
+import { checkLocationDeliverable, lookupIndianPinCode } from './utils/location';
 import ProductCard from './components/ProductCard';
 import AuthModal from './components/AuthModal';
 import CartDrawer from './components/CartDrawer';
@@ -347,15 +347,47 @@ export default function App() {
   });
   const [addAddressModalOpen, setAddAddressModalOpen] = useState(false);
   const [gpsLoading, setGpsLoading] = useState(false);
+  const [pinLookupLoading, setPinLookupLoading] = useState(false);
+  const [pinLocalities, setPinLocalities] = useState([]);
+  const [pinStatusMsg, setPinStatusMsg] = useState('');
   const [newAddrForm, setNewAddrForm] = useState({
     label: '',
     recipientName: '',
     recipientPhone: '',
+    pincode: '',
     city: '',
     district: '',
     state: '',
     fullAddress: '',
   });
+
+  const handlePinInputChange = async (rawVal) => {
+    const cleanPin = rawVal.replace(/\D/g, '').slice(0, 6);
+    setNewAddrForm((prev) => ({ ...prev, pincode: cleanPin }));
+    setPinStatusMsg('');
+    if (cleanPin.length < 6) {
+      setPinLocalities([]);
+      return;
+    }
+    setPinLookupLoading(true);
+    try {
+      const info = await lookupIndianPinCode(cleanPin);
+      setNewAddrForm((prev) => ({
+        ...prev,
+        pincode: cleanPin,
+        city: info.city || prev.city,
+        district: info.district || prev.district,
+        state: info.state || prev.state,
+      }));
+      setPinLocalities(info.localities || []);
+      setPinStatusMsg(`✓ ${[info.city, info.district, info.state].filter(Boolean).join(', ')}`);
+    } catch (err) {
+      setPinLocalities([]);
+      setPinStatusMsg(err?.message || 'PIN lookup unavailable — enter city manually.');
+    } finally {
+      setPinLookupLoading(false);
+    }
+  };
 
   const activeAddress = useMemo(
     () => (activeAddressId ? savedAddresses.find((a) => a.id === activeAddressId) : null) || null,
@@ -2841,6 +2873,7 @@ export default function App() {
                 label: newAddrForm.label.trim() || `${newAddrForm.recipientName.trim() || 'Address'} — ${newAddrForm.city.trim()}`,
                 recipientName: newAddrForm.recipientName.trim(),
                 recipientPhone: newAddrForm.recipientPhone.trim(),
+                pincode: (newAddrForm.pincode || '').trim(),
                 city: newAddrForm.city.trim(),
                 district: newAddrForm.district.trim(),
                 state: newAddrForm.state.trim(),
@@ -2850,6 +2883,8 @@ export default function App() {
               setActiveAddressId(newId);
               setOnlyNearbyFilter(true);
               setAddAddressModalOpen(false);
+              setPinLocalities([]);
+              setPinStatusMsg('');
               notify('success', `Showing fresh harvests near ${created.city}!`);
             }}
             className="bg-white rounded-t-3xl sm:rounded-3xl max-w-md w-full p-4 sm:p-6 shadow-2xl border border-[#E8E4DC] space-y-2.5 max-h-[92vh] overflow-y-auto"
@@ -2857,9 +2892,45 @@ export default function App() {
             <div className="flex items-center justify-between border-b border-[#F0ECE4] pb-2">
               <div>
                 <h3 className="text-base sm:text-lg font-extrabold text-[#1A1F1C]">Add Delivery Address</h3>
-                <p className="text-[10px] sm:text-[11px] text-[#5B645F]">Enter address details below</p>
+                <p className="text-[10px] sm:text-[11px] text-[#5B645F]">Enter 6-digit PIN Code to auto-fill City, District &amp; State</p>
               </div>
               <button type="button" onClick={() => setAddAddressModalOpen(false)}><X className="w-5 h-5" /></button>
+            </div>
+            <div className="p-2.5 rounded-2xl bg-[#FAF8F5] border border-[#E8E4DC] space-y-1.5">
+              <div className="flex items-center gap-2">
+                <input
+                  value={newAddrForm.pincode || ''}
+                  onChange={(e) => handlePinInputChange(e.target.value)}
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="PIN Code (e.g. 852128)"
+                  className="w-40 sm:w-44 px-3 py-2 rounded-xl border border-[#1B6B3A] bg-white text-xs sm:text-sm font-bold tracking-wider"
+                />
+                <span className="text-[11px] font-semibold text-[#1B6B3A] truncate">
+                  {pinLookupLoading ? 'Looking up PIN...' : pinStatusMsg || 'Auto-fills location'}
+                </span>
+              </div>
+              {pinLocalities.length > 0 && (
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pt-0.5">
+                  <span className="text-[10px] font-bold text-[#5B645F] shrink-0">Area:</span>
+                  {pinLocalities.map((loc) => (
+                    <button
+                      key={loc}
+                      type="button"
+                      onClick={() =>
+                        setNewAddrForm((prev) => ({
+                          ...prev,
+                          city: loc,
+                          fullAddress: prev.fullAddress ? prev.fullAddress : loc,
+                        }))
+                      }
+                      className="px-2 py-0.5 rounded-full bg-white border border-[#CBE7D5] hover:bg-[#EAF5EE] text-[10px] font-bold text-[#1B6B3A] shrink-0"
+                    >
+                      {loc}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <input value={newAddrForm.label} onChange={(e) => setNewAddrForm({ ...newAddrForm, label: e.target.value })} placeholder="Label (e.g. Home / Office)" className="w-full px-3 py-2 rounded-xl border border-[#DCD7CD] text-xs sm:text-sm" />
             <div className="grid grid-cols-2 gap-2">
