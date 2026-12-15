@@ -623,7 +623,7 @@ export default function App() {
 
   // Live Mandi comparison
   useEffect(() => {
-    if (activeTab !== 'mandi' || !isFarmer || !calcCrop) {
+    if (activeTab !== 'mandi' || (!isFarmer && !isAdmin) || !calcCrop) {
       if (!calcCrop) setMandiComparison(null);
       return;
     }
@@ -635,7 +635,7 @@ export default function App() {
     apiFetch(`/api/mandi-comparison?crop=${encodeURIComponent(calcCrop)}&quantity_qtl=${qtl}`)
       .then((data) => setMandiComparison(data))
       .catch(() => {});
-  }, [activeTab, isFarmer, calcCrop, calcQty]);
+  }, [activeTab, isFarmer, isAdmin, calcCrop, calcQty]);
 
   // Live price suggestion in List Harvest modal
   useEffect(() => {
@@ -1719,17 +1719,19 @@ export default function App() {
 
             {userSession ? (
               <div ref={profileMenuRef} className="relative flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const targetRole = isFarmer ? 'customer' : 'farmer';
-                    saveSessionSync(null);
-                    openRoleAuthModal(targetRole);
-                  }}
-                  className="hidden sm:inline-flex px-3 py-1.5 rounded-full bg-[#FFF0E8] hover:bg-[#FFE2D1] border border-[#F5C5A8] text-[11px] font-extrabold text-[#B85422] transition shrink-0"
-                >
-                  {isFarmer ? t.switchToCustomer : t.switchToFarmer} &#8644;
-                </button>
+                {!isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetRole = isFarmer ? 'customer' : 'farmer';
+                      saveSessionSync(null);
+                      openRoleAuthModal(targetRole);
+                    }}
+                    className="hidden sm:inline-flex px-3 py-1.5 rounded-full bg-[#FFF0E8] hover:bg-[#FFE2D1] border border-[#F5C5A8] text-[11px] font-extrabold text-[#B85422] transition shrink-0"
+                  >
+                    {isFarmer ? t.switchToCustomer : t.switchToFarmer} &#8644;
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -1742,7 +1744,7 @@ export default function App() {
                     <UserCheck className="w-3.5 h-3.5 shrink-0" />
                   )}
                   <span className="max-w-[52px] sm:max-w-none truncate">{userSession.name?.split(' ')[0]}</span>
-                  <span className="hidden md:inline">({userSession.role})</span>
+                  <span className="hidden md:inline">({isAdmin ? 'admin' : userSession.role})</span>
                   <ChevronDown className="hidden sm:block w-3.5 h-3.5 shrink-0" />
                 </button>
 
@@ -1751,7 +1753,7 @@ export default function App() {
                     <div className="px-3 py-2 border-b border-[#F0ECE4]">
                       <div className="font-extrabold text-[#1A1F1C] truncate">{userSession.name}</div>
                       <div className="text-[11px] text-[#5B645F] truncate">{userSession.email}</div>
-                      <div className="text-[10px] font-bold text-[#1B6B3A] mt-0.5 uppercase">{userSession.role} &bull; ₹{Number(haritCredits).toFixed(0)} Krishi Cash</div>
+                      <div className="text-[10px] font-bold text-[#1B6B3A] mt-0.5 uppercase">{isAdmin ? 'OWNER ADMIN' : userSession.role} &bull; ₹{Number(haritCredits).toFixed(0)} Krishi Cash</div>
                     </div>
                     <button
                       type="button"
@@ -1802,18 +1804,20 @@ export default function App() {
                       {darkMode ? <Sun className="w-3.5 h-3.5 text-[#FBBF24]" /> : <Moon className="w-3.5 h-3.5 text-[#4338CA]" />}
                       {darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProfileMenuOpen(false);
-                        const targetRole = isFarmer ? 'customer' : 'farmer';
-                        saveSessionSync(null);
-                        openRoleAuthModal(targetRole);
-                      }}
-                      className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#FFF0E8] font-bold text-[#B85422] flex items-center gap-2"
-                    >
-                      &#8644; {isFarmer ? t.switchToCustomer : t.switchToFarmer}
-                    </button>
+                    {!isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          const targetRole = isFarmer ? 'customer' : 'farmer';
+                          saveSessionSync(null);
+                          openRoleAuthModal(targetRole);
+                        }}
+                        className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#FFF0E8] font-bold text-[#B85422] flex items-center gap-2"
+                      >
+                        &#8644; {isFarmer ? t.switchToCustomer : t.switchToFarmer}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -2011,10 +2015,10 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => (isFarmer ? goToTab('studio') : openRoleAuthModal('farmer'))}
+                  onClick={() => (isAdmin ? goToTab('admin') : isFarmer ? goToTab('studio') : openRoleAuthModal('farmer'))}
                   className="w-full sm:w-auto px-5 py-3 rounded-full bg-[#FFFFFF] hover:bg-[#FAF8F5] text-[#08150E] text-xs sm:text-sm font-extrabold shadow-sm transition text-center"
                 >
-                  {isFarmer ? 'Open Farmer Studio →' : t.farmerSign}
+                  {isAdmin ? 'Open Admin Console →' : isFarmer ? 'Open Farmer Studio →' : t.farmerSign}
                 </button>
               </div>
             </div>
@@ -2251,7 +2255,7 @@ export default function App() {
               >
                 <MapIcon className="w-3.5 h-3.5" /> {showMap ? 'Hide Map' : 'Map'}
               </button>
-              {isFarmer && (
+              {(isFarmer || isAdmin) && (
                 <button type="button" onClick={() => setListHarvestOpen(true)} className="px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-[#D95D24] hover:bg-[#B84A19] text-white text-[11px] sm:text-xs font-extrabold inline-flex items-center gap-1 shrink-0">
                   <Plus className="w-3.5 h-3.5" /> {t.listHarvest}
                 </button>
@@ -2709,7 +2713,7 @@ export default function App() {
           setDarkMode={setDarkMode}
           lang={lang}
           setLang={setLang}
-          onSwitchRole={() => {
+          onSwitchRole={isAdmin ? null : () => {
             const targetRole = isFarmer ? 'customer' : 'farmer';
             saveSessionSync(null);
             openRoleAuthModal(targetRole);
