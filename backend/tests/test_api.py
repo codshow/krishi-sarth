@@ -626,6 +626,14 @@ class KrishiSarthiApiTests(unittest.TestCase):
             "UPDATE listings SET quantity_kg = ROUND((quantity_kg - %s)::numeric, 2) WHERE id = %s",
         )
 
+        sql_cred, _ = main.db._translate_sql_for_pg(
+            "UPDATE users SET harit_credits = MAX(0, COALESCE(harit_credits, 25) - ? + ?) WHERE email = ?"
+        )
+        self.assertEqual(
+            sql_cred,
+            "UPDATE users SET harit_credits = GREATEST(0, COALESCE(harit_credits, 25) - %s + %s) WHERE email = %s",
+        )
+
         # Verify _DualRow supports both dict key and integer index [0]
         dual = main.db._DualRow({"count": 6})
         self.assertEqual(dual[0], 6)

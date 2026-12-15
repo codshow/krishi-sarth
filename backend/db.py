@@ -73,6 +73,7 @@ def _translate_sql_for_pg(sql: str) -> tuple[str, bool]:
         )
 
     s = re.sub(r"\bINTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT\b", "SERIAL PRIMARY KEY", s, flags=re.IGNORECASE)
+    s = re.sub(r"\bMAX\(\s*0\s*,", "GREATEST(0,", s, flags=re.IGNORECASE)
     s = re.sub(
         r"\bround\(\s*quantity_kg\s*([+-])\s*\?\s*,\s*2\s*\)",
         r"ROUND((quantity_kg \1 %s)::numeric, 2)",
@@ -746,12 +747,13 @@ def get_orders(email: str = "") -> list:
     with _LOCK:
         conn = _get_conn()
         target = (email or "").strip().lower()
+        order_clause = "ORDER BY CASE WHEN order_id LIKE 'KS-ORD-%' THEN CAST(REPLACE(order_id, 'KS-ORD-', '') AS INTEGER) ELSE 0 END DESC, order_id DESC"
         if target:
             rows = conn.execute(
-                "SELECT * FROM orders WHERE lower(buyer_email) = ? ORDER BY rowid DESC", (target,)
+                f"SELECT * FROM orders WHERE lower(buyer_email) = ? {order_clause}", (target,)
             ).fetchall()
         else:
-            rows = conn.execute("SELECT * FROM orders ORDER BY rowid DESC").fetchall()
+            rows = conn.execute(f"SELECT * FROM orders {order_clause}").fetchall()
         out = []
         for r in rows:
             d = dict(r)
