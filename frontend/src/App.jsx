@@ -2632,7 +2632,7 @@ export default function App() {
       )}
 
       {activeTab === 'admin' && isAdmin && (
-        <AdminConsolePage onNotify={notify} />
+        <AdminConsolePage onNotify={notify} onReloadListings={reloadListings} />
       )}
 
       {activeTab === 'account' && userSession && (
@@ -2648,7 +2648,7 @@ export default function App() {
           setActiveAddressId={setActiveAddressId}
           setSavedAddresses={setSavedAddresses}
           onOpenAddAddress={() => {
-            setNewAddrForm({ label: '', recipientName: '', recipientPhone: '', city: '', district: '', state: '', fullAddress: '' });
+            setNewAddrForm({ label: '', recipientName: '', recipientPhone: '', pincode: '', city: '', district: '', state: '', fullAddress: '' });
             setAddAddressModalOpen(true);
           }}
           darkMode={darkMode}

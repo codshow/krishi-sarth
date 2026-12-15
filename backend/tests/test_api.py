@@ -656,6 +656,45 @@ class KrishiSarthiApiTests(unittest.TestCase):
 
         self.assertEqual(self.client.delete(f"/api/listings/{new_id}", headers=farmer_hdr).status_code, 200)
 
+    def test_admin_catalog_and_bulk_stock_control(self):
+        admin_hdr = self._auth_header("admin_cat@example.com", "admin", "Catalog Admin")
+        farmer_hdr = self._auth_header("kundan_cat@example.com", "farmer", "Kundan Kumar")
+
+        keep_res = self.client.post(
+            "/api/listings",
+            headers=farmer_hdr,
+            json={"farmer": "Kundan Kumar", "crop": "Button mushroom", "price_per_kg": 200, "quantity_kg": 450, "location": "Goraul manpura vaishali", "organic": True},
+        )
+        other_res = self.client.post(
+            "/api/listings",
+            headers=farmer_hdr,
+            json={"farmer": "Other Farmer", "crop": "Local Tomato", "price_per_kg": 30, "quantity_kg": 80, "location": "Hajipur, Vaishali", "organic": True},
+        )
+        keep_id = keep_res.json()["listing"]["id"]
+        other_id = other_res.json()["listing"]["id"]
+
+        # Admin search finds both
+        cat = self.client.get("/api/admin/listings?q=vaishali", headers=admin_hdr)
+        self.assertEqual(cat.status_code, 200)
+        self.assertGreaterEqual(cat.json()["total_matched"], 2)
+
+        # Admin bulk marks Vaishali items out of stock while keeping Kundan Kumar's Button mushroom in stock
+        bulk = self.client.post(
+            "/api/admin/listings/bulk-stock",
+            headers=admin_hdr,
+            json={"location_keywords": ["vaishali"], "exclude_farmer": "Kundan Kumar", "exclude_crop": "Button mushroom", "action": "out_of_stock"},
+        )
+        self.assertEqual(bulk.status_code, 200)
+        self.assertGreaterEqual(bulk.json()["affected"], 1)
+
+        all_now = {x["id"]: x for x in self.client.get("/api/listings").json()["listings"]}
+        self.assertEqual(all_now[keep_id]["quantity_kg"], 450.0)
+        self.assertEqual(all_now[other_id]["quantity_kg"], 0.0)
+
+        # Cleanup
+        self.assertEqual(self.client.delete(f"/api/listings/{keep_id}", headers=admin_hdr).status_code, 200)
+        self.assertEqual(self.client.delete(f"/api/listings/{other_id}", headers=admin_hdr).status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

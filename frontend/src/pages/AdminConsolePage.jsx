@@ -1,10 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { ShieldCheck, CheckCircle2, XCircle, HelpCircle } from 'lucide-react';
+import { ShieldCheck, CheckCircle2, XCircle, HelpCircle, Package, Search, Trash2, PauseCircle, PlayCircle, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../api/client';
 
-export default function AdminConsolePage({ onNotify }) {
+export default function AdminConsolePage({ onNotify, onReloadListings }) {
   const [data, setData] = useState(null);
   const [notesMap, setNotesMap] = useState({});
+  const [catalogListings, setCatalogListings] = useState([]);
+  const [catalogTotal, setCatalogTotal] = useState(0);
+  const [catalogQuery, setCatalogQuery] = useState('');
+  const [catalogStatus, setCatalogStatus] = useState('all');
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [bulkLocInput, setBulkLocInput] = useState('');
+  const [bulkExcludeFarmer, setBulkExcludeFarmer] = useState('');
+  const [bulkExcludeCrop, setBulkExcludeCrop] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const loadAdmin = () => {
     apiFetch('/api/admin/overview')
@@ -12,9 +21,76 @@ export default function AdminConsolePage({ onNotify }) {
       .catch((err) => onNotify('error', err.message || 'Admin access required.'));
   };
 
+  const loadCatalog = (q = catalogQuery, st = catalogStatus) => {
+    setCatalogLoading(true);
+    apiFetch(`/api/admin/listings?q=${encodeURIComponent(q)}&status=${encodeURIComponent(st)}&limit=100`)
+      .then((d) => {
+        setCatalogListings(d.listings || []);
+        setCatalogTotal(d.total_matched ?? (d.listings || []).length);
+      })
+      .catch(() => {})
+      .finally(() => setCatalogLoading(false));
+  };
+
   useEffect(() => {
     loadAdmin();
+    loadCatalog('', 'all');
   }, []);
+
+  const handlePatchItem = async (id, patch, msg) => {
+    try {
+      await apiFetch(`/api/listings/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      });
+      onNotify('success', msg);
+      loadCatalog();
+      onReloadListings?.();
+    } catch (err) {
+      onNotify('error', err.message || 'Could not update listing.');
+    }
+  };
+
+  const handleDeleteItem = async (id, crop) => {
+    try {
+      await apiFetch(`/api/listings/${id}`, { method: 'DELETE' });
+      onNotify('info', `Removed ${crop} (#${id}) from catalog.`);
+      loadCatalog();
+      onReloadListings?.();
+    } catch (err) {
+      onNotify('error', err.message || 'Could not remove listing.');
+    }
+  };
+
+  const handleBulkAction = async (action, overrides = null) => {
+    const rawLoc = overrides?.loc ?? bulkLocInput;
+    const exFarmer = overrides?.exFarmer ?? bulkExcludeFarmer;
+    const exCrop = overrides?.exCrop ?? bulkExcludeCrop;
+    const kws = String(rawLoc || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    setBulkBusy(true);
+    try {
+      const res = await apiFetch('/api/admin/listings/bulk-stock', {
+        method: 'POST',
+        body: JSON.stringify({
+          location_keywords: kws,
+          exclude_farmer: exFarmer,
+          exclude_crop: exCrop,
+          action,
+          restock_kg: 100,
+        }),
+      });
+      onNotify('success', `Updated ${res.affected} listing(s) (${action.replace(/_/g, ' ')}).`);
+      loadCatalog();
+      onReloadListings?.();
+    } catch (err) {
+      onNotify('error', err.message || 'Bulk stock update failed.');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
 
   const handleVerifyUser = async (email, status) => {
     try {
@@ -141,6 +217,149 @@ export default function AdminConsolePage({ onNotify }) {
                 ))
               )}
             </div>
+          </div>
+        </div>
+
+        {/* ADMIN CATALOG, OUT-OF-STOCK & REMOVAL CONTROL */}
+        <div className="p-4 sm:p-5 rounded-3xl bg-[#FAF8F5] border border-[#E8E4DC] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-extrabold flex items-center gap-1.5">
+                <Package className="w-4 h-4 text-[#1B6B3A]" /> Catalog Stock &amp; Removal Control ({catalogTotal} matched)
+              </h3>
+              <p className="text-[11px] text-[#5B645F]">Mark any product Out of Stock, restore stock, pause, or permanently remove listings.</p>
+            </div>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => {
+                const presetLoc = 'vaishali, goraul, muzaffarpur, patna, samastipur, 844118';
+                setBulkLocInput(presetLoc);
+                setBulkExcludeFarmer('Kundan Kumar');
+                setBulkExcludeCrop('Button mushroom');
+                handleBulkAction('out_of_stock', {
+                  loc: presetLoc,
+                  exFarmer: 'Kundan Kumar',
+                  exCrop: 'Button mushroom',
+                });
+              }}
+              className="px-3.5 py-2 rounded-full bg-[#D95D24] hover:bg-[#B84A19] text-white text-[11px] font-extrabold transition"
+            >
+              PIN 844118: Keep Only Kundan&apos;s Button Mushroom
+            </button>
+          </div>
+
+          {/* Bulk Location / PIN Stock Action */}
+          <div className="bg-white p-3.5 rounded-2xl border border-[#E8E4DC] space-y-2.5">
+            <div className="text-[11px] font-extrabold uppercase tracking-wide text-[#5B645F]">Bulk Location / PIN Code Stock Rule</div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input
+                value={bulkLocInput}
+                onChange={(e) => setBulkLocInput(e.target.value)}
+                placeholder="Locations/PIN (blank = ALL, or vaishali, goraul, patna)"
+                className="px-3 py-2 rounded-xl border border-[#DCD7CD] text-xs"
+              />
+              <input
+                value={bulkExcludeFarmer}
+                onChange={(e) => setBulkExcludeFarmer(e.target.value)}
+                placeholder="Keep Farmer In Stock (e.g. Kundan Kumar)"
+                className="px-3 py-2 rounded-xl border border-[#DCD7CD] text-xs"
+              />
+              <input
+                value={bulkExcludeCrop}
+                onChange={(e) => setBulkExcludeCrop(e.target.value)}
+                placeholder="Keep Crop In Stock (e.g. Button mushroom)"
+                className="px-3 py-2 rounded-xl border border-[#DCD7CD] text-xs"
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={bulkBusy} onClick={() => handleBulkAction('out_of_stock')} className="px-3.5 py-1.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold">
+                Mark Others Out of Stock
+              </button>
+              <button type="button" disabled={bulkBusy} onClick={() => handleBulkAction('restock')} className="px-3.5 py-1.5 rounded-full bg-[#1B6B3A] hover:bg-[#14522C] text-white text-[11px] font-bold">
+                Restore Stock (100 kg)
+              </button>
+              <button type="button" disabled={bulkBusy} onClick={() => handleBulkAction('delete')} className="px-3.5 py-1.5 rounded-full bg-white border border-red-300 text-red-700 text-[11px] font-bold">
+                Remove Matching
+              </button>
+            </div>
+          </div>
+
+          {/* Search & Status Filter */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              loadCatalog(catalogQuery, catalogStatus);
+            }}
+            className="flex flex-wrap items-center gap-2"
+          >
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-3.5 h-3.5 text-[#5B645F] absolute left-3 top-2.5" />
+              <input
+                type="search"
+                value={catalogQuery}
+                onChange={(e) => setCatalogQuery(e.target.value)}
+                placeholder="Search crop, farmer (Kundan), or location (Vaishali, 844118)..."
+                className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#DCD7CD] bg-white text-xs"
+              />
+            </div>
+            <select
+              value={catalogStatus}
+              onChange={(e) => {
+                setCatalogStatus(e.target.value);
+                loadCatalog(catalogQuery, e.target.value);
+              }}
+              className="px-3 py-2 rounded-xl border border-[#DCD7CD] bg-white text-xs font-bold"
+            >
+              <option value="all">All Status</option>
+              <option value="in_stock">In Stock</option>
+              <option value="out_of_stock">Out of Stock</option>
+              <option value="paused">Paused</option>
+            </select>
+            <button type="submit" className="px-4 py-2 rounded-xl bg-[#1B6B3A] text-white text-xs font-bold inline-flex items-center gap-1">
+              <RefreshCw className={`w-3.5 h-3.5 ${catalogLoading ? 'animate-spin' : ''}`} /> Search
+            </button>
+          </form>
+
+          <div className="space-y-2 max-h-96 overflow-y-auto">
+            {catalogListings.length === 0 ? (
+              <div className="py-6 text-center text-xs text-[#5B645F]">No listings match this filter.</div>
+            ) : (
+              catalogListings.map((item) => {
+                const oos = Number(item.quantity_kg || 0) <= 0;
+                return (
+                  <div key={item.id} className="p-3 rounded-2xl bg-white border border-[#E8E4DC] flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-extrabold text-[#1A1F1C]">#{item.id} {item.crop}</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${oos ? 'bg-red-100 text-red-700' : item.paused ? 'bg-amber-100 text-amber-800' : 'bg-[#EAF5EE] text-[#1B6B3A]'}`}>
+                          {oos ? 'OUT OF STOCK' : item.paused ? 'PAUSED' : `${item.quantity_kg} kg`}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[#5B645F] truncate">{item.farmer} &bull; {item.location} &bull; ₹{item.price_per_kg}/kg</div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {oos ? (
+                        <button type="button" onClick={() => handlePatchItem(item.id, { quantity_kg: 100, paused: false }, `Restocked ${item.crop} to 100 kg.`)} className="px-2.5 py-1 rounded-lg bg-[#EAF5EE] text-[#1B6B3A] font-bold">
+                          Restock 100 kg
+                        </button>
+                      ) : (
+                        <button type="button" onClick={() => handlePatchItem(item.id, { quantity_kg: 0 }, `${item.crop} marked Out of Stock.`)} className="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 font-bold">
+                          Out of Stock
+                        </button>
+                      )}
+                      <button type="button" onClick={() => handlePatchItem(item.id, { paused: !item.paused }, item.paused ? `${item.crop} resumed.` : `${item.crop} paused.`)} className="px-2.5 py-1 rounded-lg bg-[#FAF8F5] border border-[#DCD7CD] font-bold inline-flex items-center gap-1">
+                        {item.paused ? <PlayCircle className="w-3 h-3 text-[#1B6B3A]" /> : <PauseCircle className="w-3 h-3 text-[#D95D24]" />}
+                        {item.paused ? 'Resume' : 'Pause'}
+                      </button>
+                      <button type="button" onClick={() => handleDeleteItem(item.id, item.crop)} className="px-2.5 py-1 rounded-lg bg-red-600 text-white font-bold inline-flex items-center gap-1">
+                        <Trash2 className="w-3 h-3" /> Remove
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
       </div>

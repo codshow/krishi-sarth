@@ -20,6 +20,14 @@ class TicketUpdateRequest(BaseModel):
     admin_note: str = ""
 
 
+class AdminBulkStockRequest(BaseModel):
+    location_keywords: list[str] = []
+    exclude_farmer: str = ""
+    exclude_crop: str = ""
+    action: str = "out_of_stock"  # out_of_stock | restock | delete
+    restock_kg: float = 100.0
+
+
 def _build_ticket_update_html(ticket: dict) -> str:
     tid = html.escape(ticket.get("ticket_id", ""))
     name = html.escape(ticket.get("name", "Customer"))
@@ -148,3 +156,93 @@ def api_admin_update_ticket(
         "email_notified": email_notified,
         "recipient": recipient if has_email else "",
     }
+
+
+@router.get("/api/admin/listings")
+def api_admin_listings(
+    q: str = "",
+    status: str = "all",
+    limit: int = 120,
+    user: dict = Depends(auth_deps.require_roles("admin")),
+):
+    rows = db.get_listings(include_paused=True)
+    query = (q or "").strip().lower()
+    st = (status or "all").strip().lower()
+    filtered = []
+    for r in rows:
+        if st == "in_stock" and (float(r.get("quantity_kg") or 0) <= 0 or r.get("paused")):
+            continue
+        if st == "out_of_stock" and float(r.get("quantity_kg") or 0) > 0:
+            continue
+        if st == "paused" and not r.get("paused"):
+            continue
+        if query:
+            hay = f"{r.get('crop', '')} {r.get('farmer', '')} {r.get('location', '')} {r.get('owner_email', '')}".lower()
+            if query not in hay:
+                continue
+        filtered.append(r)
+    return {
+        "listings": filtered[: max(1, min(500, int(limit)))],
+        "total_matched": len(filtered),
+        "total_catalog": len(rows),
+    }
+
+
+@router.post("/api/admin/listings/bulk-stock")
+def api_admin_bulk_stock(
+    req: AdminBulkStockRequest,
+    background_tasks: BackgroundTasks,
+    user: dict = Depends(auth_deps.require_roles("admin")),
+):
+    action = (req.action or "out_of_stock").strip().lower()
+    if action not in {"out_of_stock", "restock", "delete"}:
+        raise HTTPException(status_code=400, detail="Invalid action. Use out_of_stock, restock, or delete.")
+
+    loc_kws = [k.strip().lower() for k in (req.location_keywords or []) if k.strip()]
+    ex_farmer = (req.exclude_farmer or "").strip().lower()
+    ex_crop = (req.exclude_crop or "").strip().lower()
+
+    all_rows = db.get_listings(include_paused=True)
+    target_ids = []
+    for r in all_rows:
+        loc_val = (r.get("location") or "").lower()
+        if loc_kws and not any(kw in loc_val for kw in loc_kws):
+            continue
+        farmer_val = (r.get("farmer") or "").lower()
+        crop_val = (r.get("crop") or "").lower()
+        if ex_farmer and ex_farmer in farmer_val and (not ex_crop or ex_crop in crop_val):
+            continue
+        if ex_crop and not ex_farmer and ex_crop in crop_val:
+            continue
+        target_ids.append(r["id"])
+
+    if target_ids:
+        with db._LOCK:
+            conn = db._get_conn()
+            with conn:
+                placeholders = ",".join("?" * len(target_ids))
+                if action == "out_of_stock":
+                    conn.execute(f"UPDATE listings SET quantity_kg = 0 WHERE id IN ({placeholders})", tuple(target_ids))
+                elif action == "restock":
+                    qty = max(1.0, float(req.restock_kg or 100.0))
+                    conn.execute(
+                        f"UPDATE listings SET quantity_kg = ?, paused = 0 WHERE id IN ({placeholders})",
+                        (qty, *target_ids),
+                    )
+                elif action == "delete":
+                    conn.execute(f"DELETE FROM listings WHERE id IN ({placeholders})", tuple(target_ids))
+
+    import main
+    main.notify_admin_event(
+        background_tasks,
+        subject=f"[Admin Bulk Catalog] {action} on {len(target_ids)} listing(s)",
+        title="Admin Bulk Catalog Update",
+        lines=[
+            ("Action", action),
+            ("Affected Listings", str(len(target_ids))),
+            ("Location Filter", ", ".join(loc_kws) if loc_kws else "All India"),
+            ("Kept In Stock", f"{req.exclude_crop or 'Any'} by {req.exclude_farmer or 'None'}"),
+            ("Admin", user.get("email", "admin")),
+        ],
+    )
+    return {"affected": len(target_ids), "action": action}
