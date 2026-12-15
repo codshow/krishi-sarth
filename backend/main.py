@@ -991,6 +991,7 @@ def oauth_login(req: OAuthLoginRequest, background_tasks: BackgroundTasks):
 
     if not email_clean or "@" not in email_clean:
         raise HTTPException(status_code=400, detail="Verified email is required for OAuth login.")
+    auth_deps.assert_admin_allowed(email_clean, role_clean)
 
     is_new_user = not db.user_exists(email_clean)
     user_obj = db.upsert_oauth_user(
@@ -1046,6 +1047,7 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks):
     if len((req.password or "").strip()) < 4:
         raise HTTPException(status_code=400, detail="Password must be at least 4 characters.")
     role_clean = req.role if req.role in {"customer", "farmer", "admin"} else "customer"
+    auth_deps.assert_admin_allowed(email_clean, role_clean)
     is_new_account = not db.user_exists(email_clean)
     try:
         user_obj = db.register_password_user(
@@ -1127,6 +1129,7 @@ def password_login(req: PasswordLoginRequest):
     if len((req.password or "").strip()) < 4:
         raise HTTPException(status_code=400, detail="Password must be at least 4 characters.")
     role_clean = req.role if req.role in {"customer", "farmer", "admin"} else "customer"
+    auth_deps.assert_admin_allowed(email_clean, role_clean)
     try:
         user_obj = db.verify_password_user(
             email=email_clean,
@@ -1557,6 +1560,7 @@ def api_send_otp(req: SendOtpRequest):
 
     code = f"{random.randint(100000, 999999)}"
     role_clean = (req.role or "customer").strip().lower()
+    auth_deps.assert_admin_allowed(norm, role_clean)
     name_clean = (req.name or "").strip()
     is_new_user = not db.user_exists(norm)
     OTP_STORE[norm] = {
@@ -1603,6 +1607,7 @@ def api_verify_otp(req: VerifyOtpRequest, background_tasks: BackgroundTasks):
     existing_user = db.get_user_basic(norm)
     is_new_user = existing_user is None
     role = (req.role or rec.get("role") or (existing_user or {}).get("role") or "customer").strip().lower()
+    auth_deps.assert_admin_allowed(norm, role)
     req_name = (req.name or "").strip()
     rec_name = (rec.get("name") or "").strip()
     if req_name.lower() in {"user", ""}:

@@ -56,6 +56,23 @@ def get_current_user(request: Request) -> dict:
     return decode_token(token)
 
 
+def get_admin_emails() -> set[str]:
+    raw = os.getenv("ADMIN_EMAILS", "kumarishav1456@gmail.com,krishisarthii@gmail.com")
+    return {e.strip().lower() for e in raw.split(",") if e.strip()}
+
+
+def is_admin_email(email: str) -> bool:
+    return (email or "").strip().lower() in get_admin_emails()
+
+
+def assert_admin_allowed(email: str, role: str) -> None:
+    if (role or "").strip().lower() == "admin" and not is_admin_email(email):
+        raise HTTPException(
+            status_code=403,
+            detail="Admin access is restricted to authorized Krishi-Sarthi admin emails only.",
+        )
+
+
 def require_roles(*allowed_roles: str):
     allowed = {r.lower() for r in allowed_roles}
 
@@ -65,6 +82,11 @@ def require_roles(*allowed_roles: str):
             raise HTTPException(
                 status_code=403,
                 detail=f"Requires role: {', '.join(sorted(allowed))}. Current role: {role}.",
+            )
+        if role == "admin" and not is_admin_email(user.get("email", "")):
+            raise HTTPException(
+                status_code=403,
+                detail="Admin access is restricted to authorized Krishi-Sarthi admin emails only.",
             )
         return user
 

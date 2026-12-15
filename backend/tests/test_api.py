@@ -9,6 +9,7 @@ _TEST_DB = os.path.join(tempfile.gettempdir(), "krishi_sarthi_unittest.db")
 if os.path.exists(_TEST_DB):
     os.remove(_TEST_DB)
 os.environ["KRISHI_DB_PATH"] = _TEST_DB
+os.environ["ADMIN_EMAILS"] = "kumarishav1456@gmail.com,krishisarthii@gmail.com,admin4@example.com,admin_cat@example.com"
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 import main  # noqa: E402
@@ -694,6 +695,35 @@ class KrishiSarthiApiTests(unittest.TestCase):
         # Cleanup
         self.assertEqual(self.client.delete(f"/api/listings/{keep_id}", headers=admin_hdr).status_code, 200)
         self.assertEqual(self.client.delete(f"/api/listings/{other_id}", headers=admin_hdr).status_code, 200)
+
+    def test_admin_login_restricted_to_whitelisted_emails(self):
+        # Non-whitelisted emails are blocked from registering, OTP, password, or OAuth as admin
+        r_reg = self.client.post(
+            "/api/register",
+            json={"name": "Intruder", "email": "intruder@example.com", "password": "secret123", "role": "admin"},
+        )
+        self.assertEqual(r_reg.status_code, 403)
+
+        r_otp = self.client.post("/api/send-otp", json={"email": "intruder@example.com", "role": "admin"})
+        self.assertEqual(r_otp.status_code, 403)
+
+        r_oauth = self.client.post(
+            "/api/oauth-login",
+            json={"provider": "google", "name": "Intruder", "email": "intruder@example.com", "role": "admin"},
+        )
+        self.assertEqual(r_oauth.status_code, 403)
+
+        # Authorized admin emails succeed
+        ok = self.client.post(
+            "/api/oauth-login",
+            json={"provider": "google", "name": "Rishav Admin", "email": "kumarishav1456@gmail.com", "role": "admin"},
+        )
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(ok.json()["user"]["role"], "admin")
+        self.assertEqual(
+            self.client.get("/api/admin/overview", headers={"Authorization": f"Bearer {ok.json()['token']}"}).status_code,
+            200,
+        )
 
 
 if __name__ == "__main__":
