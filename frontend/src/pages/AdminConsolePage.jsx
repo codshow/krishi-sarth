@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ShieldCheck, CheckCircle2, XCircle, HelpCircle, Package, Search, Trash2, PauseCircle, PlayCircle, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../api/client';
 
-export default function AdminConsolePage({ onNotify, onReloadListings }) {
+export default function AdminConsolePage({ onNotify, onReloadListings, onUnauthorized }) {
   const [data, setData] = useState(null);
   const [notesMap, setNotesMap] = useState({});
   const [catalogListings, setCatalogListings] = useState([]);
@@ -18,7 +18,12 @@ export default function AdminConsolePage({ onNotify, onReloadListings }) {
   const loadAdmin = () => {
     apiFetch('/api/admin/overview')
       .then((d) => setData(d))
-      .catch((err) => onNotify('error', err.message || 'Admin access required.'));
+      .catch((err) => {
+        onNotify('error', err.message || 'Admin access required.');
+        if (err?.status === 401 || err?.status === 403) {
+          onUnauthorized?.();
+        }
+      });
   };
 
   const loadCatalog = (q = catalogQuery, st = catalogStatus) => {

@@ -458,10 +458,22 @@ export default function App() {
 
   const isFarmer = userSession?.role === 'farmer';
   const isCustomer = userSession?.role === 'customer';
-  const isAdmin =
-    userSession?.role === 'admin' ||
-    Boolean(userSession?.is_owner_admin) ||
-    ADMIN_OWNER_EMAILS.includes((userSession?.email || '').trim().toLowerCase());
+  const sessionEmailLower = (userSession?.email || '').trim().toLowerCase();
+  const isAdmin = ADMIN_OWNER_EMAILS.includes(sessionEmailLower);
+
+  // Auto-logout any stale non-whitelisted admin session & guard #admin tab
+  useEffect(() => {
+    if (userSession?.role === 'admin' && !isAdmin) {
+      saveSessionSync(null);
+      try { sessionStorage.removeItem('ks_tab_session'); } catch {}
+      setActiveTab('home');
+      notify('info', 'Signed out of unauthorized Admin session. Please sign in with an authorized owner email.');
+      return;
+    }
+    if (activeTab === 'admin' && !isAdmin) {
+      setActiveTab('home');
+    }
+  }, [userSession, isAdmin, activeTab, saveSessionSync, notify]);
 
   // Online & Sunlight Effects
   useEffect(() => {
@@ -2667,7 +2679,14 @@ export default function App() {
       )}
 
       {activeTab === 'admin' && isAdmin && (
-        <AdminConsolePage onNotify={notify} onReloadListings={reloadListings} />
+        <AdminConsolePage
+          onNotify={notify}
+          onReloadListings={reloadListings}
+          onUnauthorized={() => {
+            saveSessionSync(null);
+            goToTab('home');
+          }}
+        />
       )}
 
       {activeTab === 'account' && userSession && (
