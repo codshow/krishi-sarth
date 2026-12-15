@@ -91,6 +91,19 @@ def _translate_sql_for_pg(sql: str) -> tuple[str, bool]:
     return s, expects_id
 
 
+class _DualRow(dict):
+    """Dict row that also supports integer indexing (row[0]) like sqlite3.Row."""
+
+    def __init__(self, mapping):
+        super().__init__(mapping)
+        self._values = list(mapping.values())
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return self._values[key]
+        return super().__getitem__(key)
+
+
 class _PgCursorWrapper:
     def __init__(self, cur, lastrowid: Optional[int] = None):
         self._cur = cur
@@ -98,10 +111,11 @@ class _PgCursorWrapper:
         self.rowcount = cur.rowcount
 
     def fetchone(self):
-        return self._cur.fetchone()
+        row = self._cur.fetchone()
+        return _DualRow(row) if row is not None else None
 
     def fetchall(self):
-        return self._cur.fetchall()
+        return [_DualRow(r) for r in self._cur.fetchall()]
 
 
 class _PgConnWrapper:

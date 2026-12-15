@@ -626,6 +626,12 @@ class KrishiSarthiApiTests(unittest.TestCase):
             "UPDATE listings SET quantity_kg = ROUND((quantity_kg - %s)::numeric, 2) WHERE id = %s",
         )
 
+        # Verify _DualRow supports both dict key and integer index [0]
+        dual = main.db._DualRow({"count": 6})
+        self.assertEqual(dual[0], 6)
+        self.assertEqual(dual["count"], 6)
+        self.assertEqual(dict(dual), {"count": 6})
+
         # Farmer-published listing appears at the top of /api/listings (before seeded listings)
         farmer_hdr = self._auth_header("kundan@example.com", "farmer", "Kundan Yadav")
         created = self.client.post(
