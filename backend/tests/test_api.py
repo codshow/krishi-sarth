@@ -549,6 +549,60 @@ class KrishiSarthiApiTests(unittest.TestCase):
         # Cleanup created test listing via DELETE
         self.assertEqual(self.client.delete(f"/api/listings/{lid}", headers=farmer_hdr).status_code, 200)
 
+    def test_farmer_receives_email_on_direct_and_cart_orders(self):
+        farmer_hdr = self._auth_header("kisan_notify@example.com", "farmer", "Mohan Kisan")
+        cust_hdr = self._auth_header("buyer_notify@example.com", "customer", "Priya Buyer")
+
+        lst = self.client.post(
+            "/api/listings",
+            headers=farmer_hdr,
+            json={"farmer": "Mohan Kisan", "crop": "Organic Spinach", "price_per_kg": 30, "quantity_kg": 50, "location": "Patna, Bihar", "organic": True},
+        )
+        self.assertEqual(lst.status_code, 200)
+        lid = lst.json()["listing"]["id"]
+
+        # Direct single-item order (/api/orders) emails farmer without leaking buyer delivery_otp
+        with patch.object(main, "_send_html_email", return_value=True) as mock_mail:
+            ord_res = self.client.post(
+                "/api/orders",
+                headers=cust_hdr,
+                json={
+                    "listing_id": lid,
+                    "buyer_name": "Priya Buyer",
+                    "buyer_email": "buyer_notify@example.com",
+                    "buyer_phone": "9876543210",
+                    "delivery_address": "Kankarbagh, Patna",
+                    "quantity_kg": 3,
+                    "delivery_mode": "delivery",
+                    "payment_method": "UPI",
+                },
+            )
+            self.assertEqual(ord_res.status_code, 200)
+            farmer_calls = [c for c in mock_mail.call_args_list if c.args[0] == "kisan_notify@example.com"]
+            self.assertEqual(len(farmer_calls), 1)
+            self.assertNotIn(ord_res.json()["order"]["delivery_otp"], farmer_calls[0].args[2])
+
+        # Cart checkout (/api/cart/checkout) also emails farmer
+        self.assertEqual(self.client.post("/api/cart", headers=cust_hdr, json={"listing_id": lid, "quantity_kg": 2}).status_code, 200)
+        with patch.object(main, "_send_html_email", return_value=True) as mock_cart_mail:
+            chk_res = self.client.post(
+                "/api/cart/checkout",
+                headers=cust_hdr,
+                json={
+                    "buyer_name": "Priya Buyer",
+                    "buyer_phone": "9876543210",
+                    "delivery_address": "Kankarbagh, Patna",
+                    "delivery_mode": "delivery",
+                    "payment_method": "COD",
+                },
+            )
+            self.assertEqual(chk_res.status_code, 200)
+            farmer_cart_calls = [c for c in mock_cart_mail.call_args_list if c.args[0] == "kisan_notify@example.com"]
+            self.assertEqual(len(farmer_cart_calls), 1)
+            self.assertIn("Organic Spinach", farmer_cart_calls[0].args[2])
+
+        self.assertEqual(self.client.delete(f"/api/listings/{lid}", headers=farmer_hdr).status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -684,6 +684,112 @@ def get_admin_email() -> str:
     return os.getenv("SUPPORT_EMAIL", "krishisarthii@gmail.com").strip().lower() or "krishisarthii@gmail.com"
 
 
+def _resolve_farmer_email(conn, listing_id: Optional[int], farmer_name: str = "") -> str:
+    row = None
+    if listing_id is not None:
+        row = conn.execute("SELECT owner_email, farmer FROM listings WHERE id = ?", (listing_id,)).fetchone()
+    owner_email = (row["owner_email"] if row else "") or ""
+    owner_email = owner_email.strip().lower()
+    if "@" in owner_email and "." in owner_email.split("@")[-1]:
+        return owner_email
+    name_to_find = ((row["farmer"] if row else "") or farmer_name or "").strip().lower()
+    if name_to_find:
+        u_row = conn.execute(
+            "SELECT email FROM users WHERE lower(name) = ? AND lower(role) IN ('farmer', 'admin') ORDER BY created_at DESC LIMIT 1",
+            (name_to_find,),
+        ).fetchone()
+        if u_row:
+            u_email = (u_row["email"] or "").strip().lower()
+            if "@" in u_email and "." in u_email.split("@")[-1]:
+                return u_email
+    return ""
+
+
+def notify_farmers_new_order(
+    background_tasks: Optional[BackgroundTasks],
+    order: dict,
+    listing_id: Optional[int] = None,
+) -> list[str]:
+    """Email each farmer whose harvest was ordered (without revealing customer's delivery OTP)."""
+    items = order.get("items") or [
+        {
+            "listing_id": listing_id or order.get("listing_id"),
+            "crop": order.get("crop", "Organic Produce"),
+            "farmer": order.get("farmer", "Farmer"),
+            "farm_location": order.get("farm_location", ""),
+            "quantity_kg": order.get("quantity_kg", 0),
+            "price_per_kg": order.get("price_per_kg", 0),
+            "subtotal": order.get("crop_total") or order.get("crop_subtotal") or 0,
+        }
+    ]
+    grouped: dict[str, list[dict]] = {}
+    with db._LOCK:
+        conn = db._get_conn()
+        for it in items:
+            f_email = _resolve_farmer_email(conn, it.get("listing_id"), it.get("farmer", ""))
+            if f_email:
+                grouped.setdefault(f_email, []).append(it)
+
+    notified: list[str] = []
+    oid = order.get("order_id", "")
+    buyer_name = order.get("buyer_name", "Customer")
+    buyer_phone = order.get("buyer_phone", "")
+    delivery_mode = order.get("delivery_mode", "delivery")
+    delivery_slot = order.get("delivery_slot", "Dawn Harvest (6 AM - 9 AM)")
+    delivery_addr = order.get("delivery_address", "")
+    pay_status = order.get("payment_status", "PAID")
+
+    for f_email, f_items in grouped.items():
+        farmer_name = f_items[0].get("farmer") or "Kisan Partner"
+        payout = round(sum(float(it.get("subtotal") or (float(it.get("quantity_kg", 0)) * float(it.get("price_per_kg", 0)))) for it in f_items), 2)
+        item_lines_plain = "\n".join(
+            f"- {it.get('crop')}: {it.get('quantity_kg')} kg @ Rs.{it.get('price_per_kg')}/kg = Rs.{float(it.get('subtotal') or 0):.2f}"
+            for it in f_items
+        )
+        item_rows_html = "".join(
+            f"<tr>"
+            f"<td style='padding:8px 10px;color:#ffffff;font-size:13px;border-bottom:1px solid #2e2e33;'>{_html.escape(str(it.get('crop', '')))}</td>"
+            f"<td style='padding:8px 10px;color:#d4d4d8;font-size:13px;border-bottom:1px solid #2e2e33;'>{it.get('quantity_kg', 0)} kg</td>"
+            f"<td style='padding:8px 10px;color:#4ade80;font-size:13px;font-weight:700;border-bottom:1px solid #2e2e33;text-align:right;'>Rs.{float(it.get('subtotal') or 0):.2f}</td>"
+            f"</tr>"
+            for it in f_items
+        )
+        lead_crop = f_items[0].get("crop", "Harvest")
+        subject = f"[New Order Received] {oid} - {lead_crop} (Rs.{payout:.2f} Direct Payout)"
+        plain = (
+            f"Namaste {farmer_name},\n\n"
+            f"Good news! You have received a new direct order ({oid}) on Krishi-Sarthi:\n\n"
+            f"{item_lines_plain}\n\n"
+            f"Direct Farm Payout (0% Commission): Rs.{payout:.2f} ({pay_status})\n"
+            f"Customer: {buyer_name} ({buyer_phone})\n"
+            f"Fulfillment: {delivery_mode.upper()} | Slot: {delivery_slot}\n"
+            f"Address: {delivery_addr}\n\n"
+            f"Next Step: Open Farmer Studio to pack the harvest and verify the customer's 4-digit Delivery OTP at handover to release escrow."
+        )
+        html_body = (
+            f'<!DOCTYPE html><html><body style="margin:0;padding:24px;background:#18181b;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#f4f4f5;">'
+            f'<table width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#202024;border-radius:12px;padding:28px;">'
+            f'<tr><td style="font-size:14px;font-weight:800;color:#4ade80;padding-bottom:8px;">Krishi-Sarthi &bull; New Direct Order</td></tr>'
+            f'<tr><td style="font-size:20px;font-weight:800;color:#ffffff;padding-bottom:8px;">Namaste {_html.escape(farmer_name)}, Order {_html.escape(oid)} Received!</td></tr>'
+            f'<tr><td style="font-size:13px;color:#d4d4d8;padding-bottom:16px;">A customer has ordered fresh produce directly from your farm with <strong>0% middleman commission</strong>.</td></tr>'
+            f'<tr><td><table width="100%" cellpadding="0" cellspacing="0" style="background:#27272a;border-radius:8px;overflow:hidden;">{item_rows_html}</table></td></tr>'
+            f'<tr><td style="padding:14px 0;font-size:14px;color:#ffffff;"><strong>Your Direct Payout:</strong> <span style="color:#4ade80;font-weight:800;">Rs.{payout:.2f}</span> ({_html.escape(pay_status)})</td></tr>'
+            f'<tr><td style="font-size:13px;color:#d4d4d8;line-height:1.6;">'
+            f'<strong>Customer:</strong> {_html.escape(buyer_name)} ({_html.escape(buyer_phone)})<br/>'
+            f'<strong>Mode &amp; Slot:</strong> {_html.escape(delivery_mode.upper())} &bull; {_html.escape(delivery_slot)}<br/>'
+            f'<strong>Address:</strong> {_html.escape(delivery_addr)}'
+            f'</td></tr>'
+            f'<tr><td style="font-size:12px;color:#a1a1aa;padding-top:16px;">Open <strong>Farmer Studio</strong> to mark Packed/Out for Delivery and enter the buyer&apos;s 4-digit Delivery OTP at handover to release escrow.</td></tr>'
+            f'</table></body></html>'
+        )
+        if background_tasks is not None:
+            background_tasks.add_task(_send_html_email, f_email, subject, plain, html_body)
+        else:
+            _send_html_email(f_email, subject, plain, html_body)
+        notified.append(f_email)
+    return notified
+
+
 def notify_admin_event(
     background_tasks: Optional[BackgroundTasks],
     subject: str,
@@ -1153,6 +1259,8 @@ def place_order(
             build_order_receipt_html(new_order),
             new_order,
         )
+
+    notify_farmers_new_order(background_tasks, new_order, listing_id=order.listing_id)
 
     notify_admin_event(
         background_tasks,

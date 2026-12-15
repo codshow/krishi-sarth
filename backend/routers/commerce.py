@@ -241,6 +241,7 @@ def api_cart_checkout(
             main.build_order_receipt_html(order),
             order,
         )
+    main.notify_farmers_new_order(background_tasks, order)
     main.notify_admin_event(
         background_tasks,
         subject=f"[New Cart Order] {order['order_id']} • Rs.{order['grand_total']:.2f}",
