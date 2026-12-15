@@ -30,6 +30,7 @@ import ChaupalPage from './pages/ChaupalPage';
 import AdminConsolePage from './pages/AdminConsolePage';
 import AccountPage from './pages/AccountPage';
 
+const ADMIN_OWNER_EMAILS = ['kumarishav1456@gmail.com', 'krishisarthii@gmail.com'];
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 const PRODUCT_CATEGORIES = [
@@ -453,9 +454,14 @@ export default function App() {
   const [vigyanOutput, setVigyanOutput] = useState('');
   const [vigyanLoading, setVigyanLoading] = useState(false);
 
+  const [adminPortalMode, setAdminPortalMode] = useState(false);
+
   const isFarmer = userSession?.role === 'farmer';
   const isCustomer = userSession?.role === 'customer';
-  const isAdmin = userSession?.role === 'admin';
+  const isAdmin =
+    userSession?.role === 'admin' ||
+    Boolean(userSession?.is_owner_admin) ||
+    ADMIN_OWNER_EMAILS.includes((userSession?.email || '').trim().toLowerCase());
 
   // Online & Sunlight Effects
   useEffect(() => {
@@ -672,9 +678,38 @@ export default function App() {
     setOtpCode('');
     setDevOtpHint('');
     setSelectedRole(targetRole);
+    setAdminPortalMode(targetRole === 'admin');
     setAuthMethod(preferredMethod || 'email');
     setAuthModalOpen(true);
   }, []);
+
+  // Secret #admin-portal URL & Ctrl/Cmd+Shift+A shortcut for Owner Admin sign-in
+  useEffect(() => {
+    const checkAdminPortalTrigger = () => {
+      const h = (window.location.hash || '').trim().toLowerCase();
+      if (h === '#admin-portal' || h === '#admin-login') {
+        if (isAdmin) {
+          goToTab('admin');
+        } else {
+          openRoleAuthModal('admin', 'email');
+        }
+      }
+    };
+    checkAdminPortalTrigger();
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key?.toLowerCase() === 'a') {
+        e.preventDefault();
+        if (isAdmin) goToTab('admin');
+        else openRoleAuthModal('admin', 'email');
+      }
+    };
+    window.addEventListener('hashchange', checkAdminPortalTrigger);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('hashchange', checkAdminPortalTrigger);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isAdmin, openRoleAuthModal, goToTab]);
 
   const postAuthRedirect = (role) => {
     const pending = pendingFeatureRef.current;
@@ -2809,10 +2844,14 @@ export default function App() {
 
       <AuthModal
         open={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
+        onClose={() => {
+          setAuthModalOpen(false);
+          setAdminPortalMode(false);
+        }}
         t={t}
         selectedRole={selectedRole}
         setSelectedRole={setSelectedRole}
+        adminPortalMode={adminPortalMode}
         authMethod={authMethod}
         setAuthMethod={setAuthMethod}
         authName={authName}

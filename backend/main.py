@@ -1023,7 +1023,7 @@ def oauth_login(req: OAuthLoginRequest, background_tasks: BackgroundTasks):
         "is_new_user": is_new_user,
         "referral_applied": referral_applied,
         "token": issue_token(user_obj),
-        "user": user_obj,
+        "user": {**user_obj, "is_owner_admin": auth_deps.is_admin_email(email_clean)},
     }
 
 
@@ -1079,7 +1079,7 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks):
         "verified": True,
         "referral_applied": referral_applied,
         "token": issue_token(user_obj),
-        "user": user_obj,
+        "user": {**user_obj, "is_owner_admin": auth_deps.is_admin_email(email_clean)},
     }
 
 
@@ -1143,7 +1143,7 @@ def password_login(req: PasswordLoginRequest):
     return {
         "verified": True,
         "token": issue_token(user_obj),
-        "user": user_obj,
+        "user": {**user_obj, "is_owner_admin": auth_deps.is_admin_email(email_clean)},
     }
 
 
@@ -1645,5 +1645,5 @@ def api_verify_otp(req: VerifyOtpRequest, background_tasks: BackgroundTasks):
         "is_new_user": is_new_user,
         "referral_applied": referral_applied,
         "token": issue_token(user_obj),
-        "user": user_obj,
+        "user": {**user_obj, "is_owner_admin": auth_deps.is_admin_email(norm)},
     }

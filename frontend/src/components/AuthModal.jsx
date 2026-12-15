@@ -64,6 +64,7 @@ export default function AuthModal({
   t,
   selectedRole,
   setSelectedRole,
+  adminPortalMode = false,
   authMethod,
   setAuthMethod,
   authName,
@@ -188,31 +189,40 @@ export default function AuthModal({
               </h3>
             </div>
 
-            {/* Role Cards Switcher */}
-            <div className="grid grid-cols-3 gap-2">
-              {[
-                { id: 'customer', label: t.customerRole, Icon: ShoppingBag },
-                { id: 'farmer', label: t.farmerRole, Icon: Sprout },
-                { id: 'admin', label: 'Admin', Icon: ShieldCheck },
-              ].map(({ id, label, Icon }) => {
-                const active = selectedRole === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => { setSelectedRole(id); setAuthError(''); }}
-                    className={`py-2 px-2.5 rounded-2xl border text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
-                      active
-                        ? 'bg-[#1B6B3A] border-[#1B6B3A] text-white shadow-sm'
-                        : 'bg-white border-[#DCD7CD] text-[#4A524D] hover:border-[#1B6B3A]'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {/* Role Cards Switcher (Public shows Customer & Farmer only; Admin appears only on #admin-portal) */}
+            {adminPortalMode || selectedRole === 'admin' ? (
+              <div className="p-3 rounded-2xl bg-[#1F2421] text-white flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 font-extrabold">
+                  <ShieldCheck className="w-4 h-4 text-[#4ADE80] shrink-0" />
+                  <span>Owner Admin Portal (Restricted)</span>
+                </div>
+                <span className="text-[10px] text-white/75 font-semibold">Authorized Gmail Only</span>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { id: 'customer', label: t.customerRole, Icon: ShoppingBag },
+                  { id: 'farmer', label: t.farmerRole, Icon: Sprout },
+                ].map(({ id, label, Icon }) => {
+                  const active = selectedRole === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => { setSelectedRole(id); setAuthError(''); }}
+                      className={`py-2.5 px-3 rounded-2xl border text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
+                        active
+                          ? 'bg-[#1B6B3A] border-[#1B6B3A] text-white shadow-sm'
+                          : 'bg-white border-[#DCD7CD] text-[#4A524D] hover:border-[#1B6B3A]'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {authError && (
               <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">

@@ -713,15 +713,28 @@ class KrishiSarthiApiTests(unittest.TestCase):
         )
         self.assertEqual(r_oauth.status_code, 403)
 
-        # Authorized admin emails succeed
+        # Authorized admin emails succeed via admin role OR auto-unlock when signing in normally
         ok = self.client.post(
             "/api/oauth-login",
             json={"provider": "google", "name": "Rishav Admin", "email": "kumarishav1456@gmail.com", "role": "admin"},
         )
         self.assertEqual(ok.status_code, 200)
         self.assertEqual(ok.json()["user"]["role"], "admin")
+        self.assertTrue(ok.json()["user"]["is_owner_admin"])
         self.assertEqual(
             self.client.get("/api/admin/overview", headers={"Authorization": f"Bearer {ok.json()['token']}"}).status_code,
+            200,
+        )
+
+        # Auto-detect Admin (Option 2): whitelisted owner logging in as customer still unlocks Admin Console
+        auto_ok = self.client.post(
+            "/api/oauth-login",
+            json={"provider": "google", "name": "Krishi Owner", "email": "krishisarthii@gmail.com", "role": "customer"},
+        )
+        self.assertEqual(auto_ok.status_code, 200)
+        self.assertTrue(auto_ok.json()["user"]["is_owner_admin"])
+        self.assertEqual(
+            self.client.get("/api/admin/overview", headers={"Authorization": f"Bearer {auto_ok.json()['token']}"}).status_code,
             200,
         )
 

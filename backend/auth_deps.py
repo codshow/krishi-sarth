@@ -78,12 +78,15 @@ def require_roles(*allowed_roles: str):
 
     def _checker(user: dict = Depends(get_current_user)) -> dict:
         role = (user.get("role") or "customer").lower()
+        email = (user.get("email") or "").strip().lower()
+        if "admin" in allowed and is_admin_email(email):
+            return user
         if role not in allowed:
             raise HTTPException(
                 status_code=403,
                 detail=f"Requires role: {', '.join(sorted(allowed))}. Current role: {role}.",
             )
-        if role == "admin" and not is_admin_email(user.get("email", "")):
+        if role == "admin" and not is_admin_email(email):
             raise HTTPException(
                 status_code=403,
                 detail="Admin access is restricted to authorized Krishi-Sarthi admin emails only.",
