@@ -681,6 +681,7 @@ export default function App() {
   ]);
 
   const openRoleAuthModal = useCallback((targetRole, preferredMethod = 'email', skipRoleStep = true) => {
+    setAuthLoading(false);
     setAuthError('');
     setAuthPassword('');
     setAuthName('');
@@ -2871,6 +2872,7 @@ export default function App() {
         open={authModalOpen}
         onClose={() => {
           setAuthModalOpen(false);
+          setAuthLoading(false);
           setAdminPortalMode(false);
         }}
         t={t}
