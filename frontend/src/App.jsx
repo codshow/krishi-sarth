@@ -455,6 +455,7 @@ export default function App() {
   const [vigyanLoading, setVigyanLoading] = useState(false);
 
   const [adminPortalMode, setAdminPortalMode] = useState(false);
+  const [authRolePicked, setAuthRolePicked] = useState(true);
 
   const isFarmer = userSession?.role === 'farmer';
   const isCustomer = userSession?.role === 'customer';
@@ -679,7 +680,7 @@ export default function App() {
     patraApplicantName, patraGuardianName, patraVillageAddress, patraMobile,
   ]);
 
-  const openRoleAuthModal = useCallback((targetRole, preferredMethod = 'email') => {
+  const openRoleAuthModal = useCallback((targetRole, preferredMethod = 'email', skipRoleStep = true) => {
     setAuthError('');
     setAuthPassword('');
     setAuthName('');
@@ -691,6 +692,7 @@ export default function App() {
     setDevOtpHint('');
     setSelectedRole(targetRole);
     setAdminPortalMode(targetRole === 'admin');
+    setAuthRolePicked(skipRoleStep || targetRole === 'admin');
     setAuthMethod(preferredMethod || 'email');
     setAuthModalOpen(true);
   }, []);
@@ -1569,7 +1571,7 @@ export default function App() {
         { id: 'siddha', label: 'Shop', Icon: ShoppingBag, onClick: () => goToTab('siddha') },
         { id: 'chaupal', label: 'Chaupal', Icon: MessageSquare, onClick: () => goToTab('chaupal') },
         { id: 'help', label: 'Help', Icon: HelpCircle, onClick: () => setSupportOpen(true) },
-        { id: 'signin', label: 'Sign In', Icon: UserCheck, onClick: () => openRoleAuthModal('customer') },
+        { id: 'signin', label: 'Sign In', Icon: UserCheck, onClick: () => openRoleAuthModal('customer', 'email', false) },
       ]
     : isFarmer
     ? [
@@ -1837,14 +1839,14 @@ export default function App() {
               <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => openRoleAuthModal('customer', 'email')}
+                  onClick={() => openRoleAuthModal('customer', 'email', false)}
                   className="px-2 sm:px-4 py-1.5 sm:py-2 rounded-full border border-[#DCD7CD] bg-white hover:bg-[#FAF8F5] text-[#1A1F1C] text-[11px] sm:text-xs font-extrabold shrink-0 whitespace-nowrap"
                 >
                   {t.signIn}
                 </button>
                 <button
                   type="button"
-                  onClick={() => openRoleAuthModal('customer', 'register')}
+                  onClick={() => openRoleAuthModal('customer', 'register', false)}
                   className="px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-full bg-[#1B6B3A] hover:bg-[#14522C] text-white text-[11px] sm:text-xs font-extrabold shrink-0 whitespace-nowrap"
                 >
                   <span className="sm:hidden">Join</span>
@@ -2872,8 +2874,12 @@ export default function App() {
           setAdminPortalMode(false);
         }}
         t={t}
+        lang={lang}
+        setLang={setLang}
         selectedRole={selectedRole}
         setSelectedRole={setSelectedRole}
+        authRolePicked={authRolePicked}
+        setAuthRolePicked={setAuthRolePicked}
         adminPortalMode={adminPortalMode}
         authMethod={authMethod}
         setAuthMethod={setAuthMethod}

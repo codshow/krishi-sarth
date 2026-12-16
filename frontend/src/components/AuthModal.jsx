@@ -1,9 +1,10 @@
 import React from 'react';
 import {
   X, Eye, EyeOff, Mail, Lock, Sprout, Sparkles, ShieldCheck,
-  ShoppingBag, ArrowRight, CheckCircle2
+  ShoppingBag, ArrowRight, CheckCircle2, Globe, ArrowLeft
 } from 'lucide-react';
 import { FACEBOOK_APP_ID } from '../api/client';
+import { INDIAN_LANGUAGES } from '../data/languages';
 
 function GoogleColorIcon() {
   return (
@@ -62,8 +63,12 @@ export default function AuthModal({
   open,
   onClose,
   t,
+  lang = 'en',
+  setLang,
   selectedRole,
   setSelectedRole,
+  authRolePicked = true,
+  setAuthRolePicked,
   adminPortalMode = false,
   authMethod,
   setAuthMethod,
@@ -101,6 +106,7 @@ export default function AuthModal({
   if (!open) return null;
 
   const isRegisterView = authMethod === 'register';
+  const showRoleChooser = !adminPortalMode && selectedRole !== 'admin' && !authRolePicked;
   const roleInfo = ROLE_HIGHLIGHTS[selectedRole] || ROLE_HIGHLIGHTS.customer;
 
   const switchTo = (method) => {
@@ -177,19 +183,100 @@ export default function AuthModal({
         {/* RIGHT INTERACTIVE WORKSPACE */}
         <div className="md:col-span-7 bg-[#FAFDFB] p-4 sm:p-6 md:p-8 md:overflow-y-auto flex flex-col justify-between space-y-4 sm:space-y-5">
           <div className="space-y-5">
-            {/* Heading + Role Selector */}
-            <div className="pr-8">
-              <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#1B6B3A]">
-                {isRegisterView ? 'New Account Onboarding' : 'Secure Member Access'}
+            {/* Heading + Language Selector */}
+            <div className="pr-8 flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#1B6B3A]">
+                  {showRoleChooser
+                    ? 'Step 1 • Select Account Type'
+                    : isRegisterView
+                      ? 'New Account Onboarding'
+                      : 'Secure Member Access'}
+                </div>
+                <h3 className="text-xl sm:text-2xl font-extrabold text-[#1A1F1C] mt-0.5">
+                  {showRoleChooser
+                    ? (isRegisterView ? 'Join Krishi-Sarthi' : 'Sign In to Krishi-Sarthi')
+                    : isRegisterView
+                      ? (selectedRole === 'farmer' ? t.createFarmerAcc : t.createCustomerAcc) || 'Create your free account'
+                      : (selectedRole === 'farmer' ? t.farmerSignIn : selectedRole === 'admin' ? 'Admin Console Sign In' : t.customerSignIn) || 'Sign in to Krishi-Sarthi'}
+                </h3>
               </div>
-              <h3 className="text-2xl font-extrabold text-[#1A1F1C] mt-0.5">
-                {isRegisterView
-                  ? (selectedRole === 'farmer' ? t.createFarmerAcc : t.createCustomerAcc) || 'Create your free account'
-                  : (selectedRole === 'farmer' ? t.farmerSignIn : selectedRole === 'admin' ? 'Admin Console Sign In' : t.customerSignIn) || 'Sign in to Krishi-Sarthi'}
-              </h3>
+              {setLang && (
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#EAF5EE] border border-[#CBE7D5] text-[#1B6B3A]">
+                  <Globe className="w-3.5 h-3.5 shrink-0" />
+                  <select
+                    data-no-translate="true"
+                    aria-label="Select Language"
+                    value={lang}
+                    onChange={(e) => setLang(e.target.value)}
+                    className="bg-transparent text-[11px] font-extrabold text-[#1B6B3A] focus:outline-none cursor-pointer"
+                  >
+                    {INDIAN_LANGUAGES.map((item) => (
+                      <option key={item.code} value={item.code}>
+                        {item.native} ({item.label})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
 
-            {/* Role Cards Switcher (Public shows Customer & Farmer only; Admin appears only on #admin-portal) */}
+            {showRoleChooser ? (
+              <div className="space-y-3 pt-1">
+                <p className="text-xs sm:text-sm text-[#5B645F] font-medium">
+                  Choose whether you are signing in as a <b>Customer</b> or a <b>Farmer</b>:
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedRole('customer');
+                      setAuthError('');
+                      setAuthRolePicked?.(true);
+                    }}
+                    className="p-4 rounded-2xl border-2 border-[#E8E4DC] hover:border-[#1B6B3A] bg-white hover:bg-[#EAF5EE]/50 text-left space-y-2 transition group"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-[#EAF5EE] text-[#1B6B3A] flex items-center justify-center group-hover:bg-[#1B6B3A] group-hover:text-white transition">
+                      <ShoppingBag className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="text-sm sm:text-base font-extrabold text-[#1A1F1C] flex items-center justify-between">
+                        <span>{t.customerRole || 'Customer'}</span>
+                        <ArrowRight className="w-4 h-4 text-[#1B6B3A]" />
+                      </div>
+                      <p className="text-[11px] text-[#5B645F] mt-0.5 leading-snug">
+                        Buy fresh organic produce directly from nearby farms &amp; earn Krishi Cash.
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedRole('farmer');
+                      setAuthError('');
+                      setAuthRolePicked?.(true);
+                    }}
+                    className="p-4 rounded-2xl border-2 border-[#E8E4DC] hover:border-[#D95D24] bg-white hover:bg-[#FFF0E8]/50 text-left space-y-2 transition group"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-[#FFF0E8] text-[#D95D24] flex items-center justify-center group-hover:bg-[#D95D24] group-hover:text-white transition">
+                      <Sprout className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="text-sm sm:text-base font-extrabold text-[#1A1F1C] flex items-center justify-between">
+                        <span>{t.farmerRole || 'Farmer'}</span>
+                        <ArrowRight className="w-4 h-4 text-[#D95D24]" />
+                      </div>
+                      <p className="text-[11px] text-[#5B645F] mt-0.5 leading-snug">
+                        Sell harvest (0% fee), book tractors, check Mandi rates &amp; use Voice AI.
+                      </p>
+                    </div>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+            {/* Role Badge / Change Role */}
             {adminPortalMode || selectedRole === 'admin' ? (
               <div className="p-3 rounded-2xl bg-[#1F2421] text-white flex items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2 font-extrabold">
@@ -199,28 +286,23 @@ export default function AuthModal({
                 <span className="text-[10px] text-white/75 font-semibold">Authorized Gmail Only</span>
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { id: 'customer', label: t.customerRole, Icon: ShoppingBag },
-                  { id: 'farmer', label: t.farmerRole, Icon: Sprout },
-                ].map(({ id, label, Icon }) => {
-                  const active = selectedRole === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => { setSelectedRole(id); setAuthError(''); }}
-                      className={`py-2.5 px-3 rounded-2xl border text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
-                        active
-                          ? 'bg-[#1B6B3A] border-[#1B6B3A] text-white shadow-sm'
-                          : 'bg-white border-[#DCD7CD] text-[#4A524D] hover:border-[#1B6B3A]'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5 shrink-0" />
-                      <span>{label}</span>
-                    </button>
-                  );
-                })}
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[#EAF5EE] border border-[#CBE7D5] text-xs">
+                <div className="flex items-center gap-2 font-extrabold text-[#1B6B3A]">
+                  {selectedRole === 'farmer' ? <Sprout className="w-4 h-4" /> : <ShoppingBag className="w-4 h-4" />}
+                  <span>{selectedRole === 'farmer' ? (t.farmerRole || 'Farmer') : (t.customerRole || 'Customer')} Account</span>
+                </div>
+                {setAuthRolePicked && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthError('');
+                      setAuthRolePicked(false);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1B6B3A] hover:underline"
+                  >
+                    <ArrowLeft className="w-3 h-3" /> Change Role
+                  </button>
+                )}
               </div>
             )}
 
@@ -582,6 +664,8 @@ export default function AuthModal({
                   </div>
                 </form>
               </div>
+            )}
+              </>
             )}
           </div>
 
