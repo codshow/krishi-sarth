@@ -31,7 +31,27 @@ import AdminConsolePage from './pages/AdminConsolePage';
 import AccountPage from './pages/AccountPage';
 
 const ADMIN_OWNER_EMAILS = ['kumarishav1456@gmail.com', 'krishisarthii@gmail.com'];
+const SESSION_MAX_AGE_MS = 2 * 60 * 60 * 1000; // 2 hours max session
+const SESSION_IDLE_MS = 30 * 60 * 1000; // 30 minutes inactivity timeout
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+function isSessionExpired(sess) {
+  if (!sess || !sess.token) return true;
+  if (!sess.expiresAt || !sess.lastActiveAt) return true;
+  const now = Date.now();
+  if (now > Number(sess.expiresAt)) return true;
+  if (now - Number(sess.lastActiveAt) > SESSION_IDLE_MS) return true;
+  try {
+    const parts = String(sess.token).split('.');
+    if (parts.length === 3) {
+      const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+      if (payload?.exp && Number(payload.exp) * 1000 <= now) return true;
+    }
+  } catch {
+    // ignore decode errors; backend enforces JWT signature & exp
+  }
+  return false;
+}
 
 const PRODUCT_CATEGORIES = [
   { id: 'all', label: 'All Crops', keywords: [] },
@@ -136,10 +156,19 @@ const DEFAULT_SCHEMES = [
 ];
 
 export default function App() {
+  const expiredOnLoadRef = useRef(false);
   const [userSession, setUserSession] = useState(() => {
     try {
       const saved = localStorage.getItem('ks_user_session');
-      return saved ? JSON.parse(saved) : null;
+      if (!saved) return null;
+      const parsed = JSON.parse(saved);
+      if (isSessionExpired(parsed)) {
+        localStorage.removeItem('ks_user_session');
+        sessionStorage.removeItem('ks_tab_session');
+        expiredOnLoadRef.current = true;
+        return null;
+      }
+      return parsed;
     } catch {
       return null;
     }
@@ -232,14 +261,76 @@ export default function App() {
   const saveSessionSync = useCallback((sess) => {
     try {
       if (sess) {
-        localStorage.setItem('ks_user_session', JSON.stringify(sess));
+        const now = Date.now();
+        const stamped = {
+          ...sess,
+          loginAt: sess.loginAt || now,
+          lastActiveAt: now,
+          expiresAt: sess.expiresAt || now + SESSION_MAX_AGE_MS,
+        };
+        localStorage.setItem('ks_user_session', JSON.stringify(stamped));
         localStorage.setItem('ks_known_user', '1');
-      } else {
-        localStorage.removeItem('ks_user_session');
+        setUserSession(stamped);
+        return;
       }
+      localStorage.removeItem('ks_user_session');
     } catch {}
-    setUserSession(sess);
+    setUserSession(null);
   }, []);
+
+  // Notify once if an old/expired session was auto-logged out on page open
+  useEffect(() => {
+    if (expiredOnLoadRef.current) {
+      expiredOnLoadRef.current = false;
+      notify('info', 'Your previous session expired. Please sign in again.');
+    }
+  }, [notify]);
+
+  // Live idle (30 min) + max-age (2 hr) auto-logout monitor
+  useEffect(() => {
+    if (!userSession?.token) return undefined;
+    let lastTouch = Number(userSession.lastActiveAt || Date.now());
+
+    const touchActivity = () => {
+      const now = Date.now();
+      if (now - lastTouch < 25000) return;
+      lastTouch = now;
+      try {
+        const raw = localStorage.getItem('ks_user_session');
+        if (!raw) return;
+        const cur = JSON.parse(raw);
+        cur.lastActiveAt = now;
+        localStorage.setItem('ks_user_session', JSON.stringify(cur));
+      } catch {}
+    };
+
+    const verifySession = () => {
+      try {
+        const raw = localStorage.getItem('ks_user_session');
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (isSessionExpired(parsed)) {
+          saveSessionSync(null);
+          try { sessionStorage.removeItem('ks_tab_session'); } catch {}
+          setActiveTab((prev) =>
+            ['orders', 'studio', 'tools', 'vani', 'yojna', 'mandi', 'patra', 'vigyan', 'admin', 'account'].includes(prev)
+              ? 'home'
+              : prev
+          );
+          notify('info', 'Session timed out for security. Please log in again.');
+        }
+      } catch {}
+    };
+
+    const events = ['mousedown', 'keydown', 'touchstart', 'scroll'];
+    events.forEach((ev) => window.addEventListener(ev, touchActivity, { passive: true }));
+    document.addEventListener('visibilitychange', verifySession);
+    const timer = setInterval(verifySession, 15000);
+    return () => {
+      events.forEach((ev) => window.removeEventListener(ev, touchActivity));
+      document.removeEventListener('visibilitychange', verifySession);
+      clearInterval(timer);
+    };
+  }, [userSession?.token, saveSessionSync, notify]);
 
   const goToTab = useCallback((tabId, traceId = '') => {
     if (tabId === 'trace' && traceId) setTraceOrderId(traceId);

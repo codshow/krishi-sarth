@@ -11,14 +11,15 @@ JWT_SECRET = os.getenv("JWT_SECRET", "dev-krishi-sarthi-secret-change-me")
 
 
 def issue_token(user: dict) -> str:
-    """Create a 7-day signed HS256 JWT token for an authenticated user."""
+    """Create a 12-hour signed HS256 JWT token for an authenticated user."""
+    ttl_hours = max(1, int(os.getenv("JWT_EXPIRY_HOURS", "12")))
     payload = {
         "sub": user.get("email") or user.get("phone") or user.get("name", "user"),
         "email": (user.get("email") or "").strip().lower(),
         "phone": user.get("phone", ""),
         "role": user.get("role", "customer"),
         "name": user.get("name", ""),
-        "exp": datetime.now(timezone.utc) + timedelta(days=7),
+        "exp": datetime.now(timezone.utc) + timedelta(hours=ttl_hours),
     }
     return jwt.encode(payload, JWT_SECRET, algorithm="HS256")
 
