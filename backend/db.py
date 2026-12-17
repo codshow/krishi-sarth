@@ -470,7 +470,21 @@ def init_db(seed_listings: list) -> None:
                     rate_per_day REAL NOT NULL,
                     available INTEGER NOT NULL DEFAULT 1,
                     specs TEXT DEFAULT '',
+                    image_url TEXT DEFAULT '',
                     created_at TEXT NOT NULL
+                )
+                """
+            )
+            _ensure_column(conn, "gear_rentals", "image_url", "TEXT DEFAULT ''")
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS otp_codes (
+                    email TEXT PRIMARY KEY,
+                    otp TEXT NOT NULL,
+                    role TEXT NOT NULL DEFAULT 'customer',
+                    name TEXT DEFAULT '',
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    expires_at TEXT NOT NULL
                 )
                 """
             )
@@ -583,6 +597,52 @@ def init_db(seed_listings: list) -> None:
                     new_u = seed_img_map.get(br["id"])
                     if new_u:
                         conn.execute("UPDATE listings SET image_url = ? WHERE id = ?", (new_u, br["id"]))
+
+
+def save_otp(email: str, otp: str, role: str, name: str, expires_at: str) -> None:
+    em = (email or "").strip().lower()
+    with _LOCK:
+        conn = _get_conn()
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO otp_codes (email, otp, role, name, attempts, expires_at)
+                VALUES (?, ?, ?, ?, 0, ?)
+                ON CONFLICT(email) DO UPDATE SET
+                    otp = excluded.otp,
+                    role = excluded.role,
+                    name = excluded.name,
+                    attempts = 0,
+                    expires_at = excluded.expires_at
+                """,
+                (em, otp, role, name, expires_at),
+            )
+
+
+def get_otp(email: str) -> Optional[dict]:
+    em = (email or "").strip().lower()
+    with _LOCK:
+        conn = _get_conn()
+        row = conn.execute("SELECT * FROM otp_codes WHERE email = ?", (em,)).fetchone()
+        return dict(row) if row else None
+
+
+def increment_otp_attempts(email: str) -> int:
+    em = (email or "").strip().lower()
+    with _LOCK:
+        conn = _get_conn()
+        with conn:
+            conn.execute("UPDATE otp_codes SET attempts = attempts + 1 WHERE email = ?", (em,))
+            row = conn.execute("SELECT attempts FROM otp_codes WHERE email = ?", (em,)).fetchone()
+            return int(row["attempts"]) if row else 0
+
+
+def delete_otp(email: str) -> None:
+    em = (email or "").strip().lower()
+    with _LOCK:
+        conn = _get_conn()
+        with conn:
+            conn.execute("DELETE FROM otp_codes WHERE email = ?", (em,))
 
 
 def _row_to_listing(row: Any) -> dict:

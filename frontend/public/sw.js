@@ -1,4 +1,4 @@
-const CACHE_NAME = 'krishi-sarthi-v4-offline';
+const CACHE_NAME = 'krishi-sarthi-v5';
 const SHELL_URLS = ['/', '/manifest.json', '/hero-farmer.jpg'];
 
 self.addEventListener('install', (event) => {

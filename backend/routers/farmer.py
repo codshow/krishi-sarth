@@ -51,6 +51,7 @@ class GearCreateRequest(BaseModel):
     location: str
     rate_per_day: float
     specs: str = ""
+    image_url: str = ""
 
 
 class GearBookRequest(BaseModel):
@@ -479,6 +480,9 @@ def api_create_gear(
     background_tasks: BackgroundTasks,
     user: dict = Depends(auth_deps.require_roles("farmer", "admin")),
 ):
+    safe_img = (req.image_url or "").strip()
+    if len(safe_img) > 450_000:
+        raise HTTPException(status_code=413, detail="Uploaded photo is too large (max ~350 KB after compression).")
     gear = db_extras.create_gear(
         owner_email=user["email"],
         owner_name=user.get("name") or user["email"],
@@ -487,6 +491,7 @@ def api_create_gear(
         location=req.location,
         rate_per_day=req.rate_per_day,
         specs=req.specs,
+        image_url=safe_img,
     )
     import main
     main.notify_admin_event(

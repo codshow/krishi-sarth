@@ -1,10 +1,10 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from 'react';
 import {
   Leaf, ShoppingBag, ShoppingCart, Mic, X, PackageCheck,
   LogOut, UserCheck, Plus, MapPin, Globe, Sun, Moon, WifiOff,
   Home, FileText, TrendingUp, Award, Sprout, Briefcase, MessageSquare,
   ShieldCheck, Sparkles, Map as MapIcon, Star, ChevronDown, Settings, Gift, Copy, Search,
-  LayoutGrid, HelpCircle, Camera, Tractor, PhoneCall, Mail, ArrowRight
+  LayoutGrid, HelpCircle, Camera, Tractor, PhoneCall, Mail, ArrowRight, Download
 } from 'lucide-react';
 import { TabRichShowcase, GlobalSupportAndFloatingAssistant } from './RichModules';
 import { API_URL, GOOGLE_CLIENT_ID, apiFetch } from './api/client';
@@ -16,19 +16,33 @@ import {
   FALLBACK_LISTINGS, getCropImage, makeCropSvgFallback
 } from './data/fallbackListings';
 import { checkLocationDeliverable, lookupIndianPinCode } from './utils/location';
+import { compressImageFile } from './utils/imageCompress';
 import ProductCard from './components/ProductCard';
 import AuthModal from './components/AuthModal';
 import CartDrawer from './components/CartDrawer';
 import CheckoutFlow from './components/CheckoutFlow';
-import FarmMap from './components/FarmMap';
-import TracePage from './components/TracePage';
-import OrdersPage from './pages/OrdersPage';
-import FarmerStudioPage from './pages/FarmerStudioPage';
-import VaniMandiPage from './pages/VaniMandiPage';
-import { YojnaMitraPage, MandiSarathiPage, PatraLekhakPage, KrishiVigyanPage } from './pages/AgritechToolsPages';
-import ChaupalPage from './pages/ChaupalPage';
-import AdminConsolePage from './pages/AdminConsolePage';
-import AccountPage from './pages/AccountPage';
+
+const FarmMap = lazy(() => import('./components/FarmMap'));
+const TracePage = lazy(() => import('./components/TracePage'));
+const OrdersPage = lazy(() => import('./pages/OrdersPage'));
+const FarmerStudioPage = lazy(() => import('./pages/FarmerStudioPage'));
+const VaniMandiPage = lazy(() => import('./pages/VaniMandiPage'));
+const YojnaMitraPage = lazy(() => import('./pages/AgritechToolsPages').then((m) => ({ default: m.YojnaMitraPage })));
+const MandiSarathiPage = lazy(() => import('./pages/AgritechToolsPages').then((m) => ({ default: m.MandiSarathiPage })));
+const PatraLekhakPage = lazy(() => import('./pages/AgritechToolsPages').then((m) => ({ default: m.PatraLekhakPage })));
+const KrishiVigyanPage = lazy(() => import('./pages/AgritechToolsPages').then((m) => ({ default: m.KrishiVigyanPage })));
+const ChaupalPage = lazy(() => import('./pages/ChaupalPage'));
+const AdminConsolePage = lazy(() => import('./pages/AdminConsolePage'));
+const AccountPage = lazy(() => import('./pages/AccountPage'));
+
+const PageChunkLoader = () => (
+  <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-8 pt-6">
+    <div className="bg-white rounded-3xl border border-[#E8E4DC] p-8 animate-pulse space-y-3">
+      <div className="h-5 bg-[#EFECE4] rounded w-1/3" />
+      <div className="h-28 bg-[#EFECE4] rounded-2xl" />
+    </div>
+  </div>
+);
 
 const ADMIN_OWNER_EMAILS = ['kumarishav1456@gmail.com', 'krishisarthii@gmail.com'];
 const SESSION_MAX_AGE_MS = 2 * 60 * 60 * 1000; // 2 hours max session
@@ -515,7 +529,18 @@ export default function App() {
   const [newQty, setNewQty] = useState('');
   const [newLocation, setNewLocation] = useState('');
   const [newOrganic, setNewOrganic] = useState(true);
+  const [newImageUrl, setNewImageUrl] = useState('');
   const [priceSuggest, setPriceSuggest] = useState(null);
+  const [installPromptEvent, setInstallPromptEvent] = useState(null);
+
+  useEffect(() => {
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      setInstallPromptEvent(e);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+  }, []);
 
   // Farmer Tools States
   const [schemes, setSchemes] = useState(DEFAULT_SCHEMES);
@@ -2071,7 +2096,9 @@ export default function App() {
 
       {/* ==================== ROUTE VIEWS ==================== */}
       {activeTab === 'trace' && (
-        <TracePage orderId={traceOrderId} onBack={() => goToTab('siddha')} />
+        <Suspense fallback={<PageChunkLoader />}>
+          <TracePage orderId={traceOrderId} onBack={() => goToTab('siddha')} />
+        </Suspense>
       )}
 
       {activeTab === 'home' && (
@@ -2483,7 +2510,9 @@ export default function App() {
           </div>
 
           {showMap && (
-            <FarmMap listings={visibleListings.slice(0, 120)} activeAddress={activeAddress} onSelectListing={setDetailItem} />
+            <Suspense fallback={<PageChunkLoader />}>
+              <FarmMap listings={visibleListings.slice(0, 120)} activeAddress={activeAddress} onSelectListing={setDetailItem} />
+            </Suspense>
           )}
 
           {/* COMPACT DELIVERY LOCATION & REGION TOGGLE BAR */}
@@ -2645,6 +2674,7 @@ export default function App() {
         </section>
       )}
 
+      <Suspense fallback={<PageChunkLoader />}>
       {activeTab === 'orders' && userSession && (
         <OrdersPage
           myOrders={myOrders}
@@ -2821,6 +2851,7 @@ export default function App() {
           onNotify={notify}
         />
       )}
+      </Suspense>
 
       <TabRichShowcase
         activeTab={activeTab}
@@ -2951,6 +2982,19 @@ export default function App() {
               <button type="button" onClick={() => openFarmerFeature('vani', 'Voice AI')} aria-label="Voice AI" className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition"><Mic className="w-3.5 h-3.5" /></button>
               <button type="button" onClick={() => goToTab('chaupal')} aria-label="Voice Chaupal" className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition"><MessageSquare className="w-3.5 h-3.5" /></button>
               <button type="button" onClick={() => setSupportOpen(true)} aria-label="Support Ticket" className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition"><HelpCircle className="w-3.5 h-3.5" /></button>
+              {installPromptEvent && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    installPromptEvent.prompt();
+                    await installPromptEvent.userChoice.catch(() => {});
+                    setInstallPromptEvent(null);
+                  }}
+                  className="px-3 py-1.5 rounded-full bg-[#1ED760] hover:bg-[#3BE477] text-[#08150E] text-[11px] font-extrabold inline-flex items-center gap-1 transition"
+                >
+                  <Download className="w-3.5 h-3.5" /> Install App
+                </button>
+              )}
             </div>
             <div className="text-[11px] text-white/80 font-semibold text-center sm:text-right pr-10 sm:pr-0">
               &copy; 2026 Krishi-Sarthi Organic &bull; All Rights Reserved
@@ -3286,6 +3330,7 @@ export default function App() {
                     price_per_kg: Number(newPrice),
                     quantity_kg: Number(newQty),
                     organic: newOrganic,
+                    image_url: newImageUrl,
                   }),
                 });
                 if (d.listing) {
@@ -3297,6 +3342,7 @@ export default function App() {
                 setNewPrice('');
                 setNewQty('');
                 setNewLocation('');
+                setNewImageUrl('');
                 setListHarvestOpen(false);
               } catch (err) {
                 notify('error', err.message || 'Could not publish harvest.');
@@ -3324,6 +3370,37 @@ export default function App() {
               <input type="checkbox" checked={newOrganic} onChange={(e) => setNewOrganic(e.target.checked)} />
               100% Chemical-Free Organic
             </label>
+            <div className="p-2.5 rounded-xl bg-[#FAF8F5] border border-[#E8E4DC] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="px-3 py-1.5 rounded-full bg-[#EAF5EE] hover:bg-[#CBE7D5] text-[#1B6B3A] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
+                  <Camera className="w-3.5 h-3.5" /> {newImageUrl ? 'Change Harvest Photo' : 'Upload Harvest Photo (opt)'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!f) return;
+                      try {
+                        const compressed = await compressImageFile(f, 800, 0.78);
+                        setNewImageUrl(compressed);
+                      } catch (err) {
+                        notify('error', err.message || 'Could not process image.');
+                      }
+                    }}
+                  />
+                </label>
+                {newImageUrl && (
+                  <button type="button" onClick={() => setNewImageUrl('')} className="text-[11px] font-bold text-red-600 hover:underline">
+                    Remove
+                  </button>
+                )}
+              </div>
+              {newImageUrl && (
+                <img src={newImageUrl} alt="Harvest preview" className="h-24 w-full object-cover rounded-xl border border-[#DCD7CD]" />
+              )}
+            </div>
             <button type="submit" className="w-full py-3 rounded-full bg-[#1B6B3A] text-white font-extrabold text-xs sm:text-sm">Publish Harvest</button>
           </form>
         </div>

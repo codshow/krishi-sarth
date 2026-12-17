@@ -890,16 +890,16 @@ def list_gear() -> list:
         return [dict(r) for r in conn.execute("SELECT * FROM gear_rentals ORDER BY id DESC").fetchall()]
 
 
-def create_gear(owner_email: str, owner_name: str, title: str, category: str, location: str, rate_per_day: float, specs: str) -> dict:
+def create_gear(owner_email: str, owner_name: str, title: str, category: str, location: str, rate_per_day: float, specs: str, image_url: str = "") -> dict:
     with db._LOCK:
         conn = db._get_conn()
         with conn:
             cur = conn.execute(
                 """
-                INSERT INTO gear_rentals (owner_email, owner_name, title, category, location, rate_per_day, available, specs, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
+                INSERT INTO gear_rentals (owner_email, owner_name, title, category, location, rate_per_day, available, specs, image_url, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
                 """,
-                (owner_email.lower(), owner_name, title.strip(), category.strip(), location.strip(), float(rate_per_day), specs.strip(), _now_iso()),
+                (owner_email.lower(), owner_name, title.strip(), category.strip(), location.strip(), float(rate_per_day), specs.strip(), (image_url or "").strip(), _now_iso()),
             )
             return dict(conn.execute("SELECT * FROM gear_rentals WHERE id = ?", (cur.lastrowid,)).fetchone())
 

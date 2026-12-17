@@ -8,7 +8,13 @@
   "description": "Zero-middleman direct farm-to-home commerce, AI Krishi advisor across 14 Indian languages, live weather, and government scheme empowerment.",
   "icons": [
     {
-      "src": "/crops/makhana.svg",
+      "src": "/krishi-sarthi-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/krishi-sarthi-logo.svg",
       "sizes": "192x192",
       "type": "image/svg+xml"
     }

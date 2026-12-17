@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
   Truck, Wallet, Package, Tractor, FileSpreadsheet, ShieldCheck, PauseCircle,
-  PlayCircle, Trash2, Download, Plus, Calendar, RefreshCw, Search, X, CheckCircle2, Edit3
+  PlayCircle, Trash2, Download, Plus, Calendar, RefreshCw, Search, X, CheckCircle2, Edit3, Camera
 } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from 'recharts';
 import { apiFetch, downloadBlobWithAuth } from '../api/client';
 import { getCropImage } from '../data/fallbackListings';
+import { compressImageFile } from '../utils/imageCompress';
 
 const GEAR_IMAGES = [
   { match: ['tractor', 'tillage', 'rotavator'], img: 'https://images.unsplash.com/photo-1530267981375-f0de937f5f13?auto=format&fit=crop&w=900&q=80' },
@@ -40,7 +41,7 @@ export default function FarmerStudioPage({
   const [gearCategoryFilter, setGearCategoryFilter] = useState('All');
   const [gearSearch, setGearSearch] = useState('');
   const [showListGearForm, setShowListGearForm] = useState(false);
-  const [newGear, setNewGear] = useState({ title: '', category: 'Tractor & Tillage', location: '', rate_per_day: '', specs: '' });
+  const [newGear, setNewGear] = useState({ title: '', category: 'Tractor & Tillage', location: '', rate_per_day: '', specs: '', image_url: '' });
   const [creatingGear, setCreatingGear] = useState(false);
   const [studioLoading, setStudioLoading] = useState(true);
   const [studioError, setStudioError] = useState('');
@@ -256,12 +257,13 @@ export default function FarmerStudioPage({
           location: newGear.location.trim(),
           rate_per_day: Number(newGear.rate_per_day),
           specs: newGear.specs.trim(),
+          image_url: newGear.image_url || '',
         }),
       });
       if (d?.gear) {
         setGearList((prev) => [d.gear, ...prev]);
       }
-      setNewGear({ title: '', category: 'Tractor & Tillage', location: '', rate_per_day: '', specs: '' });
+      setNewGear({ title: '', category: 'Tractor & Tillage', location: '', rate_per_day: '', specs: '', image_url: '' });
       setShowListGearForm(false);
       onNotify('success', `${d.gear.title} listed on Kisan Gear Share!`);
     } catch (err) {
@@ -758,6 +760,25 @@ export default function FarmerStudioPage({
                         placeholder="HP, attachments included, driver included, hrs/day..."
                         className="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-[#DCD7CD] text-xs"
                       />
+                      <label className="px-3.5 py-2 rounded-full bg-[#EAF5EE] hover:bg-[#CBE7D5] text-[#1B6B3A] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
+                        <Camera className="w-3.5 h-3.5" /> {newGear.image_url ? 'Photo Ready' : 'Upload Photo'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!f) return;
+                            try {
+                              const compressed = await compressImageFile(f, 800, 0.78);
+                              setNewGear((prev) => ({ ...prev, image_url: compressed }));
+                            } catch (err) {
+                              onNotify('error', err.message || 'Could not process image.');
+                            }
+                          }}
+                        />
+                      </label>
                       <button
                         type="submit"
                         disabled={creatingGear}

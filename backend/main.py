@@ -903,7 +903,12 @@ def build_deal_alert_html(customer_name: str, deals: list) -> str:
 # ---------------------------------------------------------------------------
 @app.get("/healthz")
 def healthz():
-    return {"status": "healthy", "version": "4.0.0", "db": "postgresql" if db.is_postgres_mode() else "sqlite"}
+    return {
+        "status": "healthy",
+        "version": "4.0.0",
+        "db": "postgresql" if db.is_postgres_mode() else "sqlite",
+        "email": is_email_configured(),
+    }
 
 
 @app.get("/")
@@ -924,6 +929,9 @@ def create_listing(
     background_tasks: BackgroundTasks,
     user: dict = Depends(auth_deps.require_roles("farmer", "admin")),
 ):
+    safe_img = (item.image_url or "").strip()
+    if len(safe_img) > 450_000:
+        raise HTTPException(status_code=413, detail="Uploaded crop photo is too large (max ~350 KB after compression).")
     created = db.insert_listing(
         {
             "farmer": item.farmer,
@@ -933,7 +941,7 @@ def create_listing(
             "location": item.location,
             "distance_km": 10.0,
             "organic": item.organic,
-            "image_url": item.image_url if item.image_url else _resolve_image(item.crop),
+            "image_url": safe_img if safe_img else _resolve_image(item.crop),
             "owner_email": user.get("email", ""),
             "bio_inputs": item.bio_inputs,
         }
@@ -1563,12 +1571,14 @@ def api_send_otp(req: SendOtpRequest):
     auth_deps.assert_admin_allowed(norm, role_clean)
     name_clean = (req.name or "").strip()
     is_new_user = not db.user_exists(norm)
+    expires_dt = datetime.now(timezone.utc) + timedelta(minutes=10)
+    db.save_otp(norm, code, role_clean, name_clean, expires_dt.isoformat())
     OTP_STORE[norm] = {
         "otp": code,
         "role": role_clean,
         "name": name_clean,
         "attempts": 0,
-        "expires": datetime.now(timezone.utc) + timedelta(minutes=10),
+        "expires": expires_dt,
     }
 
     sent = _send_html_email(
@@ -1589,21 +1599,30 @@ def api_verify_otp(req: VerifyOtpRequest, background_tasks: BackgroundTasks):
     if not norm:
         raise HTTPException(status_code=400, detail="Enter a valid email address.")
 
-    rec = OTP_STORE.get(norm)
+    rec = db.get_otp(norm)
+    mem_rec = OTP_STORE.get(norm)
     entered = (req.otp or "").strip()
-    if not rec:
+    if not rec and not mem_rec:
         raise HTTPException(status_code=400, detail="Incorrect or expired OTP. Please try again.")
-    if datetime.now(timezone.utc) > rec["expires"]:
+    expires_dt = (mem_rec or {}).get("expires")
+    if expires_dt is None and rec:
+        expires_dt = datetime.fromisoformat(rec["expires_at"])
+    if expires_dt and datetime.now(timezone.utc) > expires_dt:
         OTP_STORE.pop(norm, None)
+        db.delete_otp(norm)
         raise HTTPException(status_code=400, detail="OTP expired. Please request a new OTP.")
-    if rec["otp"] != entered:
-        rec["attempts"] = rec.get("attempts", 0) + 1
-        if rec["attempts"] >= 5:
+    expected_otp = (rec or mem_rec)["otp"]
+    if expected_otp != entered:
+        attempts = db.increment_otp_attempts(norm)
+        if attempts >= 5:
             OTP_STORE.pop(norm, None)
+            db.delete_otp(norm)
             raise HTTPException(status_code=429, detail="Too many failed attempts. Please request a new OTP.")
         raise HTTPException(status_code=400, detail="Incorrect OTP. Please try again.")
 
     OTP_STORE.pop(norm, None)
+    db.delete_otp(norm)
+    rec = rec or mem_rec
     existing_user = db.get_user_basic(norm)
     is_new_user = existing_user is None
     role = (req.role or rec.get("role") or (existing_user or {}).get("role") or "customer").strip().lower()
