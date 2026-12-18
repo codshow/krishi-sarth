@@ -184,6 +184,10 @@ export default function OrdersPage({
                         <div className="text-[11px] text-[#1B6B3A] font-semibold mt-0.5">
                           {ord.delivery_slot || 'Dawn Harvest'} &bull; Escrow: <b>{ord.escrow_status || 'HELD'}</b> &bull; {ord.food_miles_saved_km || 18} km Food Miles Saved
                         </div>
+                        <div className="text-[11px] text-[#5B645F] mt-0.5">
+                          Logistics: <b>{ord.logistics_partner || 'Hyperlocal Partner'}</b> ({ord.tracking_id})
+                          {ord.driver_name ? ` • Rider: ${ord.driver_name}${ord.driver_phone ? ` (${ord.driver_phone})` : ''}` : ''}
+                        </div>
                       </div>
                       <div className="text-right">
                         <div className="text-lg font-extrabold text-[#1B6B3A]">&#8377;{Number(ord.grand_total).toFixed(2)}</div>
@@ -233,6 +237,16 @@ export default function OrdersPage({
                       >
                         <RotateCcw className="w-3.5 h-3.5" /> Reorder
                       </button>
+                      {!isCancelled && ord.tracking_url && (
+                        <a
+                          href={ord.tracking_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-3.5 py-2 rounded-full bg-[#0F766E] text-white text-xs font-bold inline-flex items-center gap-1"
+                        >
+                          Track Live &#8599;
+                        </a>
+                      )}
                       {!isCancelled && (
                         <button
                           type="button"

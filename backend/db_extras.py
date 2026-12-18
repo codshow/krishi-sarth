@@ -546,6 +546,69 @@ def update_order_tracking(order_id: str, stage: str) -> dict:
             return get_order_by_id(order_id)
 
 
+def update_order_logistics(
+    order_id: str,
+    courier_order_id: str = "",
+    shipment_id: str = "",
+    tracking_id: str = "",
+    tracking_url: str = "",
+    logistics_partner: str = "",
+    driver_name: str = "",
+    driver_phone: str = "",
+    logistics_provider: str = "",
+) -> Optional[dict]:
+    with db._LOCK:
+        conn = db._get_conn()
+        with conn:
+            existing = conn.execute("SELECT * FROM orders WHERE order_id = ?", (order_id,)).fetchone()
+            if not existing:
+                return None
+            conn.execute(
+                """
+                UPDATE orders
+                SET courier_order_id = COALESCE(NULLIF(?, ''), courier_order_id),
+                    shipment_id = COALESCE(NULLIF(?, ''), shipment_id),
+                    tracking_id = COALESCE(NULLIF(?, ''), tracking_id),
+                    tracking_url = COALESCE(NULLIF(?, ''), tracking_url),
+                    logistics_partner = COALESCE(NULLIF(?, ''), logistics_partner),
+                    driver_name = COALESCE(NULLIF(?, ''), driver_name),
+                    driver_phone = COALESCE(NULLIF(?, ''), driver_phone),
+                    logistics_provider = COALESCE(NULLIF(?, ''), logistics_provider)
+                WHERE order_id = ?
+                """,
+                (
+                    courier_order_id,
+                    shipment_id,
+                    tracking_id,
+                    tracking_url,
+                    logistics_partner,
+                    driver_name,
+                    driver_phone,
+                    logistics_provider,
+                    order_id,
+                ),
+            )
+            return get_order_by_id(order_id)
+
+
+def find_order_for_webhook(order_id: str = "", shipment_id: str = "", awb: str = "") -> Optional[dict]:
+    with db._LOCK:
+        conn = db._get_conn()
+        if order_id:
+            row = conn.execute("SELECT * FROM orders WHERE order_id = ? OR courier_order_id = ?", (order_id, order_id)).fetchone()
+            if row:
+                return dict(row)
+        if shipment_id:
+            row = conn.execute("SELECT * FROM orders WHERE shipment_id = ?", (shipment_id,)).fetchone()
+            if row:
+                return dict(row)
+        if awb:
+            row = conn.execute("SELECT * FROM orders WHERE tracking_id = ?", (awb,)).fetchone()
+            if row:
+                return dict(row)
+        return None
+
+
 def verify_delivery_otp(order_id: str, otp: str) -> dict:
     with db._LOCK:
         conn = db._get_conn()

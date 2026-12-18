@@ -738,6 +738,64 @@ class KrishiSarthiApiTests(unittest.TestCase):
             200,
         )
 
+    def test_logistics_quote_and_webhook(self):
+        # 1. Quote falls back cleanly when Shiprocket is not configured / rural PIN
+        q = self.client.get("/api/logistics/quote?pickup_pin=844118&drop_pin=800001&weight_kg=10&distance_km=20")
+        self.assertEqual(q.status_code, 200)
+        q_data = q.json()
+        self.assertTrue(q_data["serviceable"])
+        self.assertEqual(q_data["mode"], "local_fallback")
+        self.assertEqual(q_data["fee"], 135.0)
+
+        # 2. Place a delivery order, then simulate a Shiprocket webhook update
+        reg = self.client.post(
+            "/api/register",
+            json={"name": "Logistics Buyer", "email": "logbuyer@example.com", "password": "secret123", "role": "customer"},
+        )
+        token = reg.json()["token"]
+        listings = self.client.get("/api/listings").json()["listings"]
+        lid = listings[1]["id"]
+        order_resp = self.client.post(
+            "/api/orders",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "listing_id": lid,
+                "quantity_kg": 2,
+                "delivery_mode": "delivery",
+                "buyer_name": "Logistics Buyer",
+                "buyer_email": "logbuyer@example.com",
+                "buyer_phone": "9876543210",
+                "buyer_address": "Patna 800001",
+                "delivery_address": "Boring Road, Patna 800001",
+                "payment_method": "COD",
+            },
+        )
+        self.assertEqual(order_resp.status_code, 200)
+        order_id = order_resp.json()["order"]["order_id"]
+
+        wh = self.client.post(
+            "/api/webhooks/logistics",
+            json={
+                "order_id": order_id,
+                "shipment_id": "998877",
+                "awb": "SR-AWB-123456",
+                "current_status": "OUT FOR DELIVERY",
+                "courier_name": "Porter 2-Wheeler",
+                "rider_name": "Suresh Kumar",
+                "rider_phone": "9123456789",
+            },
+        )
+        self.assertEqual(wh.status_code, 200)
+        self.assertTrue(wh.json()["matched"])
+        self.assertEqual(wh.json()["tracking_stage"], "out_for_delivery")
+
+        my_orders = self.client.get("/api/orders?email=logbuyer@example.com", headers={"Authorization": f"Bearer {token}"}).json()["orders"]
+        matched = next(o for o in my_orders if o["order_id"] == order_id)
+        self.assertEqual(matched["tracking_id"], "SR-AWB-123456")
+        self.assertEqual(matched["logistics_partner"], "Porter 2-Wheeler")
+        self.assertEqual(matched["driver_name"], "Suresh Kumar")
+        self.assertEqual(matched["tracking_url"], "https://shiprocket.co/tracking/SR-AWB-123456")
+
 
 if __name__ == "__main__":
     unittest.main()

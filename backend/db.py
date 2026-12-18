@@ -326,6 +326,12 @@ def init_db(seed_listings: list) -> None:
             _ensure_column(conn, "orders", "crate_return", "INTEGER NOT NULL DEFAULT 0")
             _ensure_column(conn, "orders", "razorpay_order_id", "TEXT DEFAULT ''")
             _ensure_column(conn, "orders", "razorpay_payment_id", "TEXT DEFAULT ''")
+            _ensure_column(conn, "orders", "courier_order_id", "TEXT DEFAULT ''")
+            _ensure_column(conn, "orders", "shipment_id", "TEXT DEFAULT ''")
+            _ensure_column(conn, "orders", "tracking_url", "TEXT DEFAULT ''")
+            _ensure_column(conn, "orders", "driver_name", "TEXT DEFAULT ''")
+            _ensure_column(conn, "orders", "driver_phone", "TEXT DEFAULT ''")
+            _ensure_column(conn, "orders", "logistics_provider", "TEXT DEFAULT 'local_fallback'")
             missing_otp_rows = conn.execute(
                 "SELECT order_id FROM orders WHERE COALESCE(delivery_otp, '') = ''"
             ).fetchall()

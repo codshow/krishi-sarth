@@ -22,7 +22,7 @@ import db
 import db_extras
 from auth_deps import issue_token
 from agents import krishi_graph, LANG_CODE_MAP, translate_texts_batch, transcribe_audio_bytes
-from routers import admin, agritech, commerce, farmer
+from routers import admin, agritech, commerce, farmer, logistics
 from tools import get_mandi_comparison, recommend_crop_plan, SCHEMES_DB
 from vision_weather import fetch_village_weather
 from seed_catalog_extra import build_extra_100_listings, build_extra_1000_listings, build_extra_2000_listings
@@ -237,6 +237,7 @@ app.include_router(commerce.router)
 app.include_router(farmer.router)
 app.include_router(agritech.router)
 app.include_router(admin.router)
+app.include_router(logistics.router)
 
 # ---------------------------------------------------------------------------
 # 96 RURAL INDIAN VILLAGE LISTINGS (45 ORGANIC + 51 GENERAL)

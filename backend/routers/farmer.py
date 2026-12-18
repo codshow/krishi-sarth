@@ -204,6 +204,21 @@ def api_update_order_status(
     if req.stage in {"packed", "picked_up", "out_for_delivery"}:
         email_notified, recipient = _queue_delivery_otp_email(updated, background_tasks)
 
+    logistics_dispatch = None
+    if req.stage == "packed" and (updated.get("delivery_mode") or "delivery") == "delivery" and not (updated.get("courier_order_id") or "").strip():
+        from services import logistics
+        logistics_dispatch = logistics.dispatch_shiprocket_order(updated)
+        if logistics_dispatch.get("dispatched"):
+            updated = db_extras.update_order_logistics(
+                order_id,
+                courier_order_id=logistics_dispatch.get("courier_order_id", ""),
+                shipment_id=logistics_dispatch.get("shipment_id", ""),
+                tracking_id=logistics_dispatch.get("tracking_id", ""),
+                tracking_url=logistics_dispatch.get("tracking_url", ""),
+                logistics_partner=logistics_dispatch.get("logistics_partner", ""),
+                logistics_provider="shiprocket",
+            ) or updated
+
     import main
     main.notify_admin_event(
         background_tasks,
@@ -214,12 +229,18 @@ def api_update_order_status(
             ("New Stage", updated.get("order_status", req.stage)),
             ("Updated By", user.get("email", "")),
             ("Customer", f"{updated.get('buyer_name', '')} ({recipient or updated.get('buyer_email', '')})"),
+            ("Logistics", f"{updated.get('logistics_partner', '')} ({updated.get('tracking_id', '')})"),
         ],
     )
 
     sanitized = dict(updated)
     sanitized.pop("delivery_otp", None)
-    return {"order": sanitized, "email_notified": email_notified, "recipient": recipient}
+    return {
+        "order": sanitized,
+        "email_notified": email_notified,
+        "recipient": recipient,
+        "logistics_dispatch": logistics_dispatch,
+    }
 
 
 @router.post("/api/orders/{order_id}/send-delivery-otp")

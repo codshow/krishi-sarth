@@ -120,7 +120,9 @@ export default function FarmerStudioPage({
         body: JSON.stringify({ stage }),
       });
       setOrders((prev) => prev.map((o) => (o.order_id === orderId ? d.order : o)));
-      if (d.email_notified && d.recipient) {
+      if (d.logistics_dispatch?.dispatched) {
+        onNotify('success', `Order ${orderId} packed & rider booked via ${d.logistics_dispatch.logistics_partner} (${d.logistics_dispatch.tracking_id}).`);
+      } else if (d.email_notified && d.recipient) {
         onNotify('success', `Order ${orderId} updated to ${stage} & Delivery OTP emailed to ${d.recipient}.`);
       } else {
         onNotify('success', `Order ${orderId} updated to ${stage}.`);
@@ -375,6 +377,17 @@ export default function FarmerStudioPage({
                     <div>
                       <div className="text-sm font-extrabold">{o.order_id} &bull; {o.crop} ({o.quantity_kg} kg)</div>
                       <div className="text-[#5B645F]">Buyer: {o.buyer_name} ({o.buyer_phone}) &bull; {o.delivery_address}</div>
+                      <div className="text-[11px] text-[#5B645F] mt-0.5">
+                        Logistics: <b>{o.logistics_partner || 'Hyperlocal Partner'}</b> ({o.tracking_id})
+                        {o.tracking_url && (
+                          <>
+                            {' • '}
+                            <a href={o.tracking_url} target="_blank" rel="noreferrer" className="text-[#0F766E] font-bold underline">
+                              Track Live &#8599;
+                            </a>
+                          </>
+                        )}
+                      </div>
                     </div>
                     <div className="text-right">
                       <div className="font-extrabold text-base text-[#1B6B3A]">₹{Number(o.crop_subtotal || o.grand_total).toFixed(2)}</div>
