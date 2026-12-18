@@ -21,12 +21,14 @@ def ensure_seed_community_data() -> None:
         conn = db._get_conn()
         with conn:
             now = _now_iso()
-            img_tractor = "https://images.unsplash.com/photo-1530267981375-f0de937f5f13?auto=format&fit=crop&w=900&q=80"
-            img_cold = "https://images.unsplash.com/photo-1530836369250-ef72a3f5cda8?auto=format&fit=crop&w=900&q=80"
-            img_spray = "https://images.unsplash.com/photo-1592982537447-7440770cbfc9?auto=format&fit=crop&w=900&q=80"
-            img_seeder = "https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?auto=format&fit=crop&w=900&q=80"
-            img_soil = "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=900&q=80"
-            img_dryer = "https://images.unsplash.com/photo-1500937386664-56d1dfef3854?auto=format&fit=crop&w=900&q=80"
+            img_tractor = "/gear/tractor.jpg"
+            img_trolley = "/gear/tractor-trolley.jpg"
+            img_drone = "/gear/agri-drone.jpg"
+            img_cold = "/gear/cold-storage.jpg"
+            img_spray = "/gear/knapsack-sprayer.jpg"
+            img_seeder = "/gear/power-tiller.jpg"
+            img_soil = "/gear/soil-probe.jpg"
+            img_dryer = "/gear/solar-dryer.jpg"
 
             seed_gear = [
                 ("singh@fpo.in", "Harpreet Singh Gill", "Mahindra 45HP Tractor + Rotavator", "Tractor & Tillage", "Nabha, Patiala, Punjab", 1100.0, 1, "Includes rotavator attachment & operator, 8 hrs/day", img_tractor, now),
@@ -37,21 +39,21 @@ def ensure_seed_community_data() -> None:
                 ("mithila.fpo@in", "Phulwa Devi", "Solar Grain Dryer & Moisture Meter", "Post-Harvest", "Manigachhi, Darbhanga, Bihar", 260.0, 1, "Protects Makhana & paddy from fungal moisture loss", img_dryer, now),
                 # Requested & Regional Hubs: Madhepura, Patna, Hajipur, Muzaffarpur, Haldia + more
                 ("madhepura.fpo@bihar.in", "Anand Yadav", "Swaraj 744 FE 48HP Tractor + Rotavator", "Tractor & Tillage", "Singheshwar, Madhepura, Bihar", 1050.0, 1, "48HP 4-stroke diesel tractor with 6-ft rotavator & driver", img_tractor, now),
-                ("madhepura.fpo@bihar.in", "Rameshwar Yadav", "Kisan Agri-Drone Bio-Sprayer (16L)", "Bio-Spray Gear", "Kumarkhand, Madhepura, Bihar", 550.0, 1, "Covers 5 acres/hr with uniform Jeevamrit/Neem mist", img_spray, now),
-                ("patna.fpo@bihar.in", "Rajeshwar Prasad", "John Deere 5050D 50HP Tractor + Trolley", "Tractor & Tillage", "Bihta, Patna, Bihar", 1250.0, 1, "Heavy-duty 50HP tractor + hydraulic tipping trolley", img_tractor, now),
+                ("madhepura.fpo@bihar.in", "Rameshwar Yadav", "Kisan Agri-Drone Bio-Sprayer (16L)", "Bio-Spray Gear", "Kumarkhand, Madhepura, Bihar", 550.0, 1, "Covers 5 acres/hr with uniform Jeevamrit/Neem mist", img_drone, now),
+                ("patna.fpo@bihar.in", "Rajeshwar Prasad", "John Deere 5050D 50HP Tractor + Trolley", "Tractor & Tillage", "Bihta, Patna, Bihar", 1250.0, 1, "Heavy-duty 50HP tractor + hydraulic tipping trolley", img_trolley, now),
                 ("patna.fpo@bihar.in", "Sunil Kumar", "Solar Cold-Storage Pod (1 Ton)", "Cold Storage", "Danapur, Patna, Bihar", 420.0, 1, "Off-grid 4C vegetable chiller for dawn harvest lots", img_cold, now),
                 ("patna.fpo@bihar.in", "Umesh Yadav", "Happy Seeder & Zero-Till Wheat Drill", "Precision Seeder", "Barh, Patna, Bihar", 900.0, 1, "Sows wheat directly into paddy stubble without burning", img_seeder, now),
                 ("vaishali.fpo@bihar.in", "Kundan Kumar", "Mahindra Arjun 555 DI Tractor + Cultivator", "Tractor & Tillage", "Hajipur, Vaishali, Bihar", 1150.0, 1, "50HP high-torque tractor + 9-tyne spring cultivator", img_tractor, now),
                 ("vaishali.fpo@bihar.in", "Manoj Paswan", "Battery Knapsack Nano-Sprayer + Bio-Tank", "Bio-Spray Gear", "Goraul, Hajipur, Vaishali, Bihar", 160.0, 1, "Dual-nozzle 20L rechargeable sprayer for mushroom/veg plots", img_spray, now),
                 ("muzaffarpur.fpo@bihar.in", "Raghav Thakur", "Sonalika DI 745 III Tractor + Plough", "Tractor & Tillage", "Kanti, Muzaffarpur, Bihar", 1000.0, 1, "50HP tractor with reversible MB plough & diesel included", img_tractor, now),
-                ("muzaffarpur.fpo@bihar.in", "Birendra Sah", "Litchi & Mango Orchard Mist Blower", "Bio-Spray Gear", "Motipur, Muzaffarpur, Bihar", 480.0, 1, "High-reach 35ft canopy mist sprayer for litchi orchards", img_spray, now),
-                ("haldia.fpo@wb.in", "Gautam Maity", "Kubota MU4501 45HP Paddy Tractor", "Tractor & Tillage", "Sutahata, Haldia, West Bengal", 1200.0, 1, "4WD wet-paddy tractor ideal for coastal clay fields", img_tractor, now),
+                ("muzaffarpur.fpo@bihar.in", "Birendra Sah", "Litchi & Mango Orchard Mist Blower", "Bio-Spray Gear", "Motipur, Muzaffarpur, Bihar", 480.0, 1, "High-reach 35ft canopy mist sprayer for litchi orchards", img_drone, now),
+                ("haldia.fpo@wb.in", "Gautam Maity", "Kubota MU4501 45HP Paddy Tractor", "Tractor & Tillage", "Sutahata, Haldia, West Bengal", 1200.0, 1, "4WD wet-paddy tractor ideal for coastal clay fields", img_trolley, now),
                 ("haldia.fpo@wb.in", "Subrata Ghosh", "Power Tiller & 8-Row Paddy Transplanter", "Precision Seeder", "Mahishadal, Haldia, West Bengal", 650.0, 1, "Walk-behind 12HP tiller + uniform paddy planter", img_seeder, now),
                 ("haldia.fpo@wb.in", "Tapan Mondal", "Solar Grain & Spice Dryer (300 kg)", "Post-Harvest", "Nandigram, Haldia, West Bengal", 280.0, 1, "Clean solar cabinet dryer for paddy, chillies & turmeric", img_dryer, now),
                 ("purnia.fpo@bihar.in", "Mahesh Mandal", "Maize Sheller & Tractor Loader", "Post-Harvest", "Banmankhi, Purnia, Bihar", 750.0, 1, "High-output PTO maize sheller + grain bagging chute", img_seeder, now),
-                ("gaya.fpo@bihar.in", "Rampravesh Manjhi", "New Holland 3630 55HP Tractor + Leveller", "Tractor & Tillage", "Bodh Gaya, Gaya, Bihar", 1300.0, 1, "55HP tractor with laser-assisted bucket leveller", img_tractor, now),
+                ("gaya.fpo@bihar.in", "Rampravesh Manjhi", "New Holland 3630 55HP Tractor + Leveller", "Tractor & Tillage", "Bodh Gaya, Gaya, Bihar", 1300.0, 1, "55HP tractor with laser-assisted bucket leveller", img_trolley, now),
                 ("ranchi.fpo@jharkhand.in", "Birsa Oraon", "Mini Orchard Tractor (28HP) + Rotavator", "Tractor & Tillage", "Kanke, Ranchi, Jharkhand", 850.0, 1, "Compact 4x4 tractor for terraced vegetable farms", img_tractor, now),
-                ("varanasi.fpo@up.in", "Kashi Nath", "Eicher 485 45HP Tractor + Potato Planter", "Tractor & Tillage", "Pindra, Varanasi, UP", 1100.0, 1, "45HP tractor + 2-row automatic potato planter", img_tractor, now),
+                ("varanasi.fpo@up.in", "Kashi Nath", "Eicher 485 45HP Tractor + Potato Planter", "Tractor & Tillage", "Pindra, Varanasi, UP", 1100.0, 1, "45HP tractor + 2-row automatic potato planter", img_trolley, now),
             ]
 
             existing_gear = {
@@ -67,10 +69,10 @@ def ensure_seed_community_data() -> None:
                     """,
                     missing_gear,
                 )
-            # Backfill photos on existing gear rows that were seeded earlier without image_url
+            # Replace empty or old placeholder Unsplash URLs on seeded gear rows with verified local /gear/* photos
             for g in seed_gear:
                 conn.execute(
-                    "UPDATE gear_rentals SET image_url = ? WHERE title = ? AND location = ? AND COALESCE(image_url, '') = ''",
+                    "UPDATE gear_rentals SET image_url = ? WHERE title = ? AND location = ? AND (COALESCE(image_url, '') = '' OR image_url LIKE 'https://images.unsplash.com/%')",
                     (g[8], g[2], g[4]),
                 )
 

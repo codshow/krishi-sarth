@@ -9,21 +9,23 @@ import { getCropImage } from '../data/fallbackListings';
 import { compressImageFile } from '../utils/imageCompress';
 
 const GEAR_IMAGES = [
-  { match: ['tractor', 'tillage', 'rotavator'], img: 'https://images.unsplash.com/photo-1530267981375-f0de937f5f13?auto=format&fit=crop&w=900&q=80' },
-  { match: ['cold', 'storage', 'crate'], img: 'https://images.unsplash.com/photo-1530836369250-ef72a3f5cda8?auto=format&fit=crop&w=900&q=80' },
-  { match: ['spray', 'knapsack', 'bio-spray'], img: 'https://images.unsplash.com/photo-1592982537447-7440770cbfc9?auto=format&fit=crop&w=900&q=80' },
-  { match: ['laser', 'seeder', 'drill', 'precision'], img: 'https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?auto=format&fit=crop&w=900&q=80' },
-  { match: ['soil', 'npk', 'probe', 'moisture'], img: 'https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=900&q=80' },
-  { match: ['dryer', 'grain', 'post-harvest', 'solar'], img: 'https://images.unsplash.com/photo-1500937386664-56d1dfef3854?auto=format&fit=crop&w=900&q=80' },
+  { match: ['drone', 'mist blower'], img: '/gear/agri-drone.jpg' },
+  { match: ['knapsack', 'spray', 'bio-spray'], img: '/gear/knapsack-sprayer.jpg' },
+  { match: ['trolley', 'leveller', 'planter', 'new holland', 'john deere'], img: '/gear/tractor-trolley.jpg' },
+  { match: ['tractor', 'rotavator', 'cultivator', 'plough'], img: '/gear/tractor.jpg' },
+  { match: ['cold', 'storage', 'crate'], img: '/gear/cold-storage.jpg' },
+  { match: ['tiller', 'seeder', 'drill', 'sheller', 'precision'], img: '/gear/power-tiller.jpg' },
+  { match: ['soil', 'npk', 'probe', 'moisture'], img: '/gear/soil-probe.jpg' },
+  { match: ['dryer', 'grain', 'post-harvest', 'solar'], img: '/gear/solar-dryer.jpg' },
 ];
 
 const getGearImage = (gear) => {
-  if (gear?.image_url) return gear.image_url;
+  if (gear?.image_url && !String(gear.image_url).includes('images.unsplash.com')) return gear.image_url;
   const hay = `${gear?.title || ''} ${gear?.category || ''} ${gear?.specs || ''}`.toLowerCase();
   for (const rule of GEAR_IMAGES) {
     if (rule.match.some((kw) => hay.includes(kw))) return rule.img;
   }
-  return 'https://images.unsplash.com/photo-1605000797499-95a51c5269ae?auto=format&fit=crop&w=900&q=80';
+  return '/gear/tractor.jpg';
 };
 
 export default function FarmerStudioPage({
