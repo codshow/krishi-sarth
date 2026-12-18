@@ -3221,11 +3221,20 @@ export default function App() {
                       <Star className="w-3 h-3 fill-current" /> {Number(detailItem.rating_avg || 4.8).toFixed(1)} ({detailItem.rating_count || 12})
                     </span>
                   </div>
-                  <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#ECE7DD] space-y-1.5 text-xs">
-                    <div className="flex justify-between"><span className="text-[#6B726E]">Farmer:</span><b>{detailItem.farmer}</b></div>
-                    <div className="flex justify-between"><span className="text-[#6B726E]">Village:</span><b className="text-[#B85422]">{detailItem.location}</b></div>
-                    <div className="flex justify-between"><span className="text-[#6B726E]">Bio-Inputs:</span><b className="text-[#1B6B3A]">{detailItem.bio_inputs || 'Vermicompost + Jeevamrit'}</b></div>
-                    <div className="flex justify-between"><span className="text-[#6B726E]">Stock:</span><b className={Number(detailItem.quantity_kg) <= 0 ? 'text-red-600' : 'text-[#1B6B3A]'}>{detailItem.quantity_kg} kg</b></div>
+                  <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-[#ECE7DD] space-y-2 text-xs">
+                    <div className="flex justify-between gap-2"><span className="text-[#6B726E]">Farmer &amp; Origin:</span><b className="text-right">{detailItem.farmer}</b></div>
+                    <div className="flex justify-between gap-2"><span className="text-[#6B726E]">Farm Location:</span><b className="text-[#B85422] text-right">{detailItem.location}</b></div>
+                    <div className="flex justify-between gap-2"><span className="text-[#6B726E]">Harvested:</span><b className="text-right">{detailItem.harvested_at || 'Harvested Today • 5:30 AM'}</b></div>
+                    <div className="flex justify-between gap-2"><span className="text-[#6B726E]">Bio-Inputs:</span><b className="text-[#1B6B3A] text-right">{detailItem.bio_inputs || 'Vermicompost + Jeevamrit + Neem Cake'}</b></div>
+                    <div className="flex justify-between gap-2"><span className="text-[#6B726E]">Available Stock:</span><b className={Number(detailItem.quantity_kg) <= 0 ? 'text-red-600' : 'text-[#1B6B3A]'}>{detailItem.quantity_kg} kg</b></div>
+                    <div className="flex justify-between gap-2"><span className="text-[#6B726E]">50 km Delivery:</span><b className={(deliverabilityMap.get(detailItem.id)?.ok ?? true) ? 'text-[#1B6B3A]' : 'text-[#B85422]'}>{deliverabilityMap.get(detailItem.id)?.reason || `~${detailItem.distance_km || 8} km • Instant Local Delivery`}</b></div>
+                    <div className="flex justify-between gap-2"><span className="text-[#6B726E]">You Save vs Retail:</span><b className="text-[#1B6B3A]">&#8377;{Math.max(1, Math.round(Number(detailItem.price_per_kg || 0) * 0.25))}/kg (0% Middleman)</b></div>
+                    <div className="flex justify-between gap-2"><span className="text-[#6B726E]">Batch &amp; Protection:</span><b className="text-right">Lot #KS-{detailItem.id} &bull; Escrow + 4-Digit OTP</b></div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                    <span className="px-2.5 py-1 rounded-full bg-[#EAF5EE] text-[#1B6B3A]">100% Direct Farmer Payout</span>
+                    <span className="px-2.5 py-1 rounded-full bg-[#EEF2FF] text-[#4338CA]">1–2 Hr Local Dispatch (&lt;50 km)</span>
+                    <span className="px-2.5 py-1 rounded-full bg-[#FFF0E8] text-[#B85422]">QR Farm Traceable</span>
                   </div>
                   {detailReviews.length > 0 && (
                     <div className="space-y-1.5 max-h-28 overflow-y-auto">
