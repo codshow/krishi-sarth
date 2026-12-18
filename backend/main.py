@@ -14,6 +14,7 @@ import requests
 from dotenv import load_dotenv
 from fastapi import FastAPI, BackgroundTasks, Depends, HTTPException, File, Form, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -26,6 +27,7 @@ from routers import admin, agritech, commerce, farmer, logistics
 from tools import get_mandi_comparison, recommend_crop_plan, SCHEMES_DB
 from vision_weather import fetch_village_weather
 from seed_catalog_extra import build_extra_100_listings, build_extra_1000_listings, build_extra_2000_listings
+from seed_catalog_india_10k import build_extra_10000_listings
 
 load_dotenv()
 
@@ -226,6 +228,7 @@ def generate_invoice_pdf_bytes(order: dict) -> bytes:
 
 app = FastAPI(title="Krishi-Sarthi API", version="4.0.0")
 
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -501,6 +504,8 @@ def _build_initial_listings():
     listings.extend(build_extra_1000_listings(start_id=idx))
     idx += 1000
     listings.extend(build_extra_2000_listings(start_id=idx))
+    idx += 2000
+    listings.extend(build_extra_10000_listings(start_id=idx))
     return listings
 
 OTP_STORE = {}

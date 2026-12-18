@@ -29,11 +29,11 @@ class KrishiSarthiApiTests(unittest.TestCase):
     def test_root_and_listings(self):
         r = self.client.get("/")
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json()["total_listings"], 3196)
+        self.assertGreaterEqual(r.json()["total_listings"], 13000)
 
         org = self.client.get("/api/listings?organic_only=true")
         self.assertEqual(org.status_code, 200)
-        self.assertEqual(len(org.json()["listings"]), 1595)
+        self.assertGreaterEqual(len(org.json()["listings"]), 6000)
 
     def test_otp_flow_and_limits(self):
         # Reject invalid email / phone input

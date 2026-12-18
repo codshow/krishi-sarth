@@ -1,4 +1,7 @@
+import { EXTRA_INDIA_HUBS } from './indiaHubs';
+
 export const HUB_COORDS = {
+  ...EXTRA_INDIA_HUBS,
   madhepura: [25.92, 86.79],
   singheshwar: [25.98, 86.80],
   kumarkhand: [26.01, 86.91],
