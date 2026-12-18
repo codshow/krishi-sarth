@@ -207,7 +207,8 @@ def api_update_order_status(
     logistics_dispatch = None
     if req.stage == "packed" and (updated.get("delivery_mode") or "delivery") == "delivery" and not (updated.get("courier_order_id") or "").strip():
         from services import logistics
-        logistics_dispatch = logistics.dispatch_shiprocket_order(updated)
+        farmer_info = db_extras.get_farmer_pickup_details(updated)
+        logistics_dispatch = logistics.dispatch_shiprocket_order(updated, farmer_info=farmer_info)
         if logistics_dispatch.get("dispatched"):
             updated = db_extras.update_order_logistics(
                 order_id,

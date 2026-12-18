@@ -1,3 +1,4 @@
+import hashlib
 import os
 import re
 import threading
@@ -8,6 +9,7 @@ import requests
 
 _TOKEN_LOCK = threading.Lock()
 _TOKEN_CACHE: dict[str, Any] = {"token": "", "expires_at": 0.0}
+_PICKUP_CACHE: set[str] = set()
 
 _PIN_RE = re.compile(r"\b([1-9]\d{5})\b")
 
@@ -162,7 +164,48 @@ def check_serviceability(
     }
 
 
-def dispatch_shiprocket_order(order: dict[str, Any]) -> dict[str, Any]:
+def ensure_farmer_pickup_location(farmer_info: Optional[dict[str, Any]]) -> str:
+    """Register or reuse a farmer-specific pickup address in Shiprocket."""
+    default_pickup = (os.getenv("SHIPROCKET_PICKUP_LOCATION") or "Primary").strip() or "Primary"
+    if not farmer_info or not is_shiprocket_configured():
+        return default_pickup
+
+    addr = (farmer_info.get("address") or "").strip()
+    pin = extract_pincode(addr)
+    if not addr or not pin:
+        return default_pickup
+
+    key_src = f"{farmer_info.get('email', '')}|{farmer_info.get('name', '')}|{pin}|{addr}".lower()
+    nickname = "KSFARM_" + hashlib.sha1(key_src.encode("utf-8")).hexdigest()[:8].upper()
+    if nickname in _PICKUP_CACHE:
+        return nickname
+
+    phone = re.sub(r"\D", "", str(farmer_info.get("phone") or ""))[-10:] or "9999999999"
+    parts = [p.strip() for p in addr.split(",") if p.strip()]
+    city = parts[-2] if len(parts) >= 2 else (parts[0] if parts else "Patna")
+    city = re.sub(r"\b[1-9]\d{5}\b", "", city).strip() or "Patna"
+
+    payload = {
+        "pickup_location": nickname,
+        "name": (farmer_info.get("name") or "Krishi Farmer").strip()[:50],
+        "email": (farmer_info.get("email") or "farmers@krishisarthi.in").strip(),
+        "phone": phone,
+        "address": addr[:80],
+        "address_2": "",
+        "city": city[:30],
+        "state": "Bihar",
+        "country": "India",
+        "pin_code": pin,
+    }
+    resp = _shiprocket_request("POST", "/settings/company/addpickup", json=payload)
+    if resp is not None and resp.status_code in (200, 201, 422):
+        # 422 often indicates pickup_location already exists; cache and use it
+        _PICKUP_CACHE.add(nickname)
+        return nickname
+    return default_pickup
+
+
+def dispatch_shiprocket_order(order: dict[str, Any], farmer_info: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """Create a Shiprocket adhoc order + assign AWB when farmer packs a delivery order."""
     if not is_shiprocket_configured():
         return {"dispatched": False, "mode": "local_fallback", "reason": "Shiprocket credentials not configured"}
@@ -172,7 +215,7 @@ def dispatch_shiprocket_order(order: dict[str, Any]) -> dict[str, Any]:
 
     drop_addr = (order.get("delivery_address") or order.get("buyer_address") or "").strip()
     drop_pin = extract_pincode(drop_addr, default="800001")
-    pickup_location = (os.getenv("SHIPROCKET_PICKUP_LOCATION") or "Primary").strip() or "Primary"
+    pickup_location = ensure_farmer_pickup_location(farmer_info)
     qty_kg = max(1.0, float(order.get("quantity_kg") or 1.0))
     subtotal = round(float(order.get("crop_subtotal") or order.get("grand_total") or 100.0), 2)
 

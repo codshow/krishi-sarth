@@ -609,6 +609,38 @@ def find_order_for_webhook(order_id: str = "", shipment_id: str = "", awb: str =
         return None
 
 
+def get_farmer_pickup_details(order: dict) -> dict:
+    listing_id = order.get("listing_id")
+    owner_email = ""
+    listing_loc = (order.get("farm_location") or "").strip()
+    farmer_name = (order.get("farmer") or "Krishi Farmer").strip()
+    farmer_phone = ""
+    with db._LOCK:
+        conn = db._get_conn()
+        if listing_id:
+            l_row = conn.execute("SELECT owner_email, location, farmer FROM listings WHERE id = ?", (listing_id,)).fetchone()
+            if l_row:
+                owner_email = (l_row["owner_email"] or "").strip().lower()
+                if not listing_loc and l_row["location"]:
+                    listing_loc = l_row["location"].strip()
+                if not farmer_name and l_row["farmer"]:
+                    farmer_name = l_row["farmer"].strip()
+        if owner_email:
+            u_row = conn.execute("SELECT name, phone, email, farm_location FROM users WHERE lower(email) = ?", (owner_email,)).fetchone()
+            if u_row:
+                farmer_phone = (u_row["phone"] or "").strip()
+                if u_row["name"]:
+                    farmer_name = u_row["name"].strip()
+                if not listing_loc and u_row["farm_location"]:
+                    listing_loc = u_row["farm_location"].strip()
+    return {
+        "name": farmer_name,
+        "email": owner_email or "farmers@krishisarthi.in",
+        "phone": farmer_phone,
+        "address": listing_loc,
+    }
+
+
 def verify_delivery_otp(order_id: str, otp: str) -> dict:
     with db._LOCK:
         conn = db._get_conn()
