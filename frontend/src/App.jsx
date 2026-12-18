@@ -1101,9 +1101,9 @@ export default function App() {
     }
   };
 
-  const handleUseCurrentGps = () => {
+  const resolveGpsAddress = useCallback(() => new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
-      notify('error', 'Geolocation is not supported by your browser.');
+      reject(new Error('Geolocation not supported'));
       return;
     }
     setGpsLoading(true);
@@ -1139,16 +1139,25 @@ export default function App() {
         };
         setSavedAddresses((prev) => [gpsEntry, ...prev.filter((x) => x.id !== 'addr-gps-live')]);
         setActiveAddressId('addr-gps-live');
-        setOnlyNearbyFilter(true);
-        notify('success', `GPS updated to ${city}! Showing harvests near you.`);
         setGpsLoading(false);
+        resolve(gpsEntry);
       },
-      () => {
+      (err) => {
         setGpsLoading(false);
-        notify('error', 'Could not fetch GPS location. Please allow permission.');
+        reject(err);
       },
       { timeout: 8000 }
     );
+  }), []);
+
+  const handleUseCurrentGps = async () => {
+    try {
+      const gpsEntry = await resolveGpsAddress();
+      setOnlyNearbyFilter(true);
+      notify('success', `GPS updated to ${gpsEntry.city}! Showing harvests within 50 km.`);
+    } catch {
+      notify('error', 'Could not fetch GPS location. Please allow permission.');
+    }
   };
 
   const deliverabilityMap = useMemo(() => {
@@ -1340,27 +1349,47 @@ export default function App() {
     }
   };
 
-  const handleProductBuyAttempt = useCallback((item) => {
-    if (!item || Number(item.quantity_kg || 0) <= 0) return;
-    const locCheck = deliverabilityMap.get(item.id) || checkLocationDeliverable(item, activeAddress);
-    if (!locCheck.ok) {
-      notify('info', `"${item.crop}" from ${item.location} is outside ${activeAddress?.label}. Add a recipient address in that area.`);
-      setNewAddrForm({
-        label: '',
-        recipientName: '',
-        recipientPhone: '',
-        city: '',
-        district: '',
-        state: '',
-        fullAddress: '',
-      });
-      setAddAddressModalOpen(true);
-      return;
+  const ensureLocationForItems = useCallback(async (itemsToCheck) => {
+    let addr = activeAddress;
+    if (!addr) {
+      notify('info', 'Please allow location access to verify 50 km delivery before placing your order.');
+      try {
+        addr = await resolveGpsAddress();
+        notify('success', `Location detected: ${addr.city}.`);
+      } catch {
+        notify('info', 'Location permission denied — please enter your PIN code or delivery address first.');
+        setNewAddrForm({
+          label: '',
+          recipientName: '',
+          recipientPhone: '',
+          city: '',
+          district: '',
+          state: '',
+          fullAddress: '',
+        });
+        setAddAddressModalOpen(true);
+        return false;
+      }
     }
+    for (const it of itemsToCheck) {
+      const locCheck = checkLocationDeliverable(it, addr);
+      if (!locCheck.ok) {
+        notify('info', `"${it.crop}" from ${it.location} is outside 50 km of ${addr.label}. Add a local address or browse nearby farms.`);
+        setOnlyNearbyFilter(true);
+        return false;
+      }
+    }
+    return true;
+  }, [activeAddress, resolveGpsAddress, notify]);
+
+  const handleProductBuyAttempt = useCallback(async (item) => {
+    if (!item || Number(item.quantity_kg || 0) <= 0) return;
     if (!userSession?.token) {
       openRoleAuthModal('customer');
       return;
     }
+    const ok = await ensureLocationForItems([item]);
+    if (!ok) return;
     setCartCheckoutItems([]);
     setBuyItem(item);
     setBuyQty('');
@@ -1370,10 +1399,12 @@ export default function App() {
     setBuyerAddress('');
     setPaymentPageOpen(false);
     setConfirmedOrder(null);
-  }, [deliverabilityMap, activeAddress, userSession, notify, openRoleAuthModal]);
+  }, [userSession, openRoleAuthModal, ensureLocationForItems]);
 
-  const startCartCheckout = () => {
+  const startCartCheckout = async () => {
     if (cartItems.length === 0) return;
+    const ok = await ensureLocationForItems(cartItems);
+    if (!ok) return;
     setBuyItem(null);
     setCartCheckoutItems(cartItems);
     setDeliverySlot('');
