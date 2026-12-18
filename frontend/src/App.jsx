@@ -3186,8 +3186,14 @@ export default function App() {
 
       {/* PRODUCT DETAIL MODAL WITH REVIEWS & BIO-INPUTS */}
       {detailItem && (
-        <div className="fixed inset-0 bg-black/55 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white rounded-t-3xl sm:rounded-3xl max-w-3xl w-full overflow-hidden shadow-2xl border border-[#E8E4DC] max-h-[92vh] overflow-y-auto">
+        <div
+          onClick={() => setDetailItem(null)}
+          className="fixed inset-0 bg-black/55 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-t-3xl sm:rounded-3xl max-w-3xl w-full overflow-hidden shadow-2xl border border-[#E8E4DC] max-h-[92vh] overflow-y-auto"
+          >
             <div className="grid grid-cols-1 md:grid-cols-12">
               <div className="md:col-span-6 relative h-44 sm:h-60 md:h-full md:min-h-[260px] bg-[#EFECE4]">
                 <img
