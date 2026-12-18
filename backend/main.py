@@ -1185,6 +1185,15 @@ def place_order(
         retail_total = round(order.quantity_kg * retail_benchmark_kg, 2)
 
         if order.delivery_mode == "delivery":
+            from services import logistics
+            resolved_addr_check = (order.delivery_address or order.buyer_address or "").strip()
+            rad = logistics.validate_delivery_radius(
+                listing["location"],
+                resolved_addr_check,
+                float(listing.get("distance_km") or 10.0),
+            )
+            if not rad["allowed"]:
+                raise ValueError(rad["reason"])
             partner = "Porter Mini-Tempo" if order.quantity_kg > 50 else "Rapido Parcel / Hyperlocal EV"
             delivery_fee = round(45.0 + (listing["distance_km"] * 4.5), 2)
             tracking_id = f"PRT-{random.randint(10000000, 99999999)}"

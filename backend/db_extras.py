@@ -317,10 +317,19 @@ def checkout_cart_atomic(
                 })
 
             if delivery_mode == "delivery":
+                from services import logistics
+                resolved_addr = delivery_address.strip() or buyer_address.strip() or resolved_items[0]["farm_location"]
+                for item_info in resolved_items:
+                    rad = logistics.validate_delivery_radius(
+                        item_info["farm_location"],
+                        resolved_addr,
+                        max_dist,
+                    )
+                    if not rad["allowed"]:
+                        raise ValueError(rad["reason"])
                 delivery_fee = round(45.0 + (max_dist * 4.5), 2)
                 partner = "Porter Mini-Tempo" if total_qty > 50 else "Rapido Parcel / Hyperlocal EV"
                 tracking_id = f"PRT-{random.randint(10000000, 99999999)}"
-                resolved_addr = delivery_address.strip() or resolved_items[0]["farm_location"]
             else:
                 delivery_fee = 0.0
                 partner = "Self-Pickup at Farm Gate"

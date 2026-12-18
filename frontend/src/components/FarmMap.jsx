@@ -32,12 +32,12 @@ export default function FarmMap({ listings = [], activeAddress, onSelectListing 
       maxZoom: 18,
     }).addTo(map);
 
-    // Buyer GPS delivery radius ring (60 km local fresh radius)
+    // Buyer GPS delivery radius ring (50 km local fresh radius)
     L.circle(userCoords, {
       color: '#D95D24',
       fillColor: '#D95D24',
       fillOpacity: 0.08,
-      radius: 60000,
+      radius: 50000,
     }).addTo(map);
 
     L.circleMarker(userCoords, {
@@ -93,7 +93,7 @@ export default function FarmMap({ listings = [], activeAddress, onSelectListing 
     <div className="bg-white rounded-3xl border border-[#E8E4DC] overflow-hidden shadow-sm">
       <div className="px-5 py-3.5 border-b border-[#E8E4DC] flex flex-wrap items-center justify-between gap-2 bg-[#FAF8F5]">
         <div className="text-sm font-extrabold text-[#1A1F1C]">
-          Interactive Farm-to-Kitchen GPS Map (60 km Hyperlocal Ring)
+          Interactive Farm-to-Kitchen GPS Map (50 km Hyperlocal Ring)
         </div>
         <div className="flex items-center gap-3 text-[11px] font-bold">
           <span className="inline-flex items-center gap-1 text-[#D95D24]">

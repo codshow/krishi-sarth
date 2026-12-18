@@ -1,4 +1,5 @@
 import hashlib
+import math
 import os
 import re
 import threading
@@ -6,6 +7,111 @@ import time
 from typing import Any, Optional
 
 import requests
+
+MAX_DELIVERY_RADIUS_KM = 50.0
+
+_HUB_COORDS: dict[str, tuple[float, float]] = {
+    "madhepura": (25.92, 86.79),
+    "singheshwar": (25.98, 86.80),
+    "kumarkhand": (26.01, 86.91),
+    "darbhanga": (26.15, 85.89),
+    "mithila": (26.15, 85.89),
+    "madhubani": (26.35, 86.07),
+    "patna": (25.59, 85.13),
+    "saharsa": (25.88, 86.60),
+    "purnia": (25.77, 87.47),
+    "katihar": (25.54, 87.57),
+    "bhagalpur": (25.24, 86.98),
+    "muzaffarpur": (26.12, 85.39),
+    "khagaria": (25.50, 86.47),
+    "chhapra": (25.78, 84.73),
+    "nalanda": (25.13, 85.44),
+    "vaishali": (25.68, 85.21),
+    "goraul": (25.75, 85.27),
+    "samastipur": (25.86, 85.78),
+    "begusarai": (25.41, 86.13),
+    "gaya": (24.79, 85.00),
+    "supaul": (26.12, 86.60),
+    "banka": (24.88, 86.92),
+    "bhojpur": (25.55, 84.66),
+    "kolkata": (22.57, 88.36),
+    "haldia": (22.06, 88.07),
+    "nadia": (23.47, 88.55),
+    "ranaghat": (23.17, 88.56),
+    "siliguri": (26.72, 88.39),
+    "kalimpong": (27.06, 88.47),
+    "burdwan": (23.23, 87.86),
+    "delhi": (28.61, 77.20),
+    "new delhi": (28.61, 77.20),
+    "noida": (28.53, 77.39),
+    "gurgaon": (28.45, 77.02),
+    "gurugram": (28.45, 77.02),
+    "mumbai": (19.07, 72.87),
+    "pune": (18.52, 73.85),
+    "bengaluru": (12.97, 77.59),
+    "bangalore": (12.97, 77.59),
+    "hyderabad": (17.38, 78.48),
+    "chennai": (13.08, 80.27),
+    "lucknow": (26.84, 80.94),
+    "varanasi": (25.31, 82.97),
+    "ranchi": (23.34, 85.30),
+}
+
+
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
+def _resolve_hub(text: str) -> Optional[tuple[float, float]]:
+    low = (text or "").lower()
+    for name, coords in _HUB_COORDS.items():
+        if name in low:
+            return coords
+    return None
+
+
+def validate_delivery_radius(
+    farm_location: str,
+    delivery_address: str,
+    fallback_km: float = 10.0,
+) -> dict[str, Any]:
+    """Enforce the 50 km hyperlocal delivery lock between farm and customer."""
+    farm_pin = extract_pincode(farm_location)
+    drop_pin = extract_pincode(delivery_address)
+
+    c1 = _resolve_hub(farm_location)
+    c2 = _resolve_hub(delivery_address)
+    if c1 and c2:
+        dist = round(_haversine_km(c1[0], c1[1], c2[0], c2[1]), 1)
+        eff = round(min(float(fallback_km or 8.0), MAX_DELIVERY_RADIUS_KM - 1), 1) if dist == 0 else dist
+        if eff > MAX_DELIVERY_RADIUS_KM:
+            return {
+                "allowed": False,
+                "distance_km": eff,
+                "reason": f"Delivery is locked to {int(MAX_DELIVERY_RADIUS_KM)} km around the farm ({eff:.0f} km away). Choose Self-Pickup or order from a nearby farm.",
+            }
+        return {"allowed": True, "distance_km": eff, "reason": "Within 50 km"}
+
+    if farm_pin and drop_pin and farm_pin[:2] != drop_pin[:2]:
+        return {
+            "allowed": False,
+            "distance_km": 250.0,
+            "reason": f"Delivery is locked to {int(MAX_DELIVERY_RADIUS_KM)} km around the farm (PIN {drop_pin} is outside {farm_pin} region). Choose Self-Pickup or a nearby farm.",
+        }
+
+    eff_fallback = float(fallback_km or 10.0)
+    if eff_fallback > MAX_DELIVERY_RADIUS_KM:
+        return {
+            "allowed": False,
+            "distance_km": eff_fallback,
+            "reason": f"Delivery is locked to {int(MAX_DELIVERY_RADIUS_KM)} km around the farm ({eff_fallback:.0f} km away). Choose Self-Pickup or a nearby farm.",
+        }
+    return {"allowed": True, "distance_km": eff_fallback, "reason": "Within 50 km"}
 
 _TOKEN_LOCK = threading.Lock()
 _TOKEN_CACHE: dict[str, Any] = {"token": "", "expires_at": 0.0}

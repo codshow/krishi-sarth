@@ -3,7 +3,7 @@ import { X, ArrowLeft, Lock, CheckCircle2, ShieldCheck, Recycle, Truck, QrCode }
 import { QRCodeSVG } from 'qrcode.react';
 import { getLocalizedCrop } from '../data/languages';
 import { downloadOfficialBillPdf } from '../utils/invoicePdf';
-import { lookupIndianPinCode } from '../utils/location';
+import { checkDeliveryAddressUnder50Km, lookupIndianPinCode } from '../utils/location';
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -101,6 +101,10 @@ export default function CheckoutFlow({
     : buyItem
       ? `${getLocalizedCrop(buyItem.crop, lang)} (${safeQty} kg × ₹${buyItem.price_per_kg}${t.perKg})`
       : '';
+
+  const radiusLock = deliveryMode === 'delivery'
+    ? checkDeliveryAddressUnder50Km(isCartMode ? cartCheckoutItems : buyItem, buyerAddress, activeAddress)
+    : { ok: true, reason: '' };
 
   const upiPayload = activeTarget
     ? `upi://pay?pa=6203295300@upi&pn=Krishi-Sarthi&am=${displayGrandTotal.toFixed(2)}&cu=INR&tn=${encodeURIComponent(activeTarget.crop)}`
@@ -232,6 +236,12 @@ export default function CheckoutFlow({
                 </label>
               </div>
 
+              {!radiusLock.ok && (
+                <div className="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-red-700 text-[11px] font-bold">
+                  {radiusLock.reason}
+                </div>
+              )}
+
               <div className="flex justify-between items-center pt-2 border-t border-[#E8E4DC]">
                 <span className="font-bold text-sm">{t.totalPayable}</span>
                 <span className="text-xl font-extrabold text-[#1B6B3A]">&#8377;{displayGrandTotal.toFixed(2)}</span>
@@ -246,6 +256,10 @@ export default function CheckoutFlow({
                   }
                   if (deliveryMode === 'delivery' && !buyerAddress.trim()) {
                     onNotify('error', 'Please enter Complete Delivery Address.');
+                    return;
+                  }
+                  if (deliveryMode === 'delivery' && !radiusLock.ok) {
+                    onNotify('error', radiusLock.reason);
                     return;
                   }
                   if (!deliverySlot) {

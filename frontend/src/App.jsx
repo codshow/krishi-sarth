@@ -2595,11 +2595,11 @@ export default function App() {
               >
                 {activeAddress ? (
                   <>
-                    <span className="sm:hidden">Nearby &lt;60km ({nearbyCount})</span>
-                    <span className="hidden sm:inline">{t.nearbyOnly} &lt;60km ({nearbyCount})</span>
+                    <span className="sm:hidden">Nearby &lt;50km ({nearbyCount})</span>
+                    <span className="hidden sm:inline">{t.nearbyOnly} &lt;50km ({nearbyCount})</span>
                   </>
                 ) : (
-                  'Nearby (<60 km)'
+                  'Nearby (<50 km)'
                 )}
               </button>
               <button

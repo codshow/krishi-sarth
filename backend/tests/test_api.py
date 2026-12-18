@@ -186,7 +186,7 @@ class KrishiSarthiApiTests(unittest.TestCase):
                 "buyer_name": "Anita Devi",
                 "buyer_email": "anita@example.com",
                 "buyer_phone": "9876543210",
-                "delivery_address": "Patna, Bihar",
+                "delivery_address": "Ranaghat, Nadia, West Bengal 741201",
                 "quantity_kg": 3,
                 "delivery_mode": "delivery",
                 "payment_method": "UPI",
@@ -194,7 +194,7 @@ class KrishiSarthiApiTests(unittest.TestCase):
         )
         self.assertEqual(r.status_code, 200)
         body = r.json()
-        self.assertEqual(body["order"]["delivery_address"], "Patna, Bihar")
+        self.assertEqual(body["order"]["delivery_address"], "Ranaghat, Nadia, West Bengal 741201")
         self.assertEqual(body["remaining_kg"], 52.0)
 
         pdf = main.generate_invoice_pdf_bytes(body["order"])
@@ -388,7 +388,7 @@ class KrishiSarthiApiTests(unittest.TestCase):
             json={
                 "buyer_name": "Riya Sen",
                 "buyer_phone": "9876543210",
-                "delivery_address": "Salt Lake, Kolkata",
+                "delivery_address": "Singheshwar, Madhepura, Bihar 852128",
                 "delivery_mode": "delivery",
                 "delivery_slot": "Dawn Harvest (6 AM - 9 AM)",
                 "payment_method": "UPI",
@@ -765,8 +765,8 @@ class KrishiSarthiApiTests(unittest.TestCase):
                 "buyer_name": "Logistics Buyer",
                 "buyer_email": "logbuyer@example.com",
                 "buyer_phone": "9876543210",
-                "buyer_address": "Patna 800001",
-                "delivery_address": "Boring Road, Patna 800001",
+                "buyer_address": "Singheshwar, Madhepura, Bihar 852128",
+                "delivery_address": "Singheshwar, Madhepura, Bihar 852128",
                 "payment_method": "COD",
             },
         )
@@ -795,6 +795,51 @@ class KrishiSarthiApiTests(unittest.TestCase):
         self.assertEqual(matched["logistics_partner"], "Porter 2-Wheeler")
         self.assertEqual(matched["driver_name"], "Suresh Kumar")
         self.assertEqual(matched["tracking_url"], "https://shiprocket.co/tracking/SR-AWB-123456")
+
+    def test_delivery_50km_radius_lock(self):
+        reg = self.client.post(
+            "/api/register",
+            json={"name": "Radius Buyer", "email": "radiusbuyer@example.com", "password": "secret123", "role": "customer"},
+        )
+        token = reg.json()["token"]
+        listings = self.client.get("/api/listings").json()["listings"]
+        # Pick a Bihar listing and try delivering to West Bengal (721657)
+        bihar_item = next(l for l in listings if "bihar" in l["location"].lower() or "madhepura" in l["location"].lower())
+        blocked = self.client.post(
+            "/api/orders",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "listing_id": bihar_item["id"],
+                "quantity_kg": 2,
+                "delivery_mode": "delivery",
+                "buyer_name": "Radius Buyer",
+                "buyer_email": "radiusbuyer@example.com",
+                "buyer_phone": "9876543210",
+                "buyer_address": "Haldia, West Bengal 721657",
+                "delivery_address": "Haldia, West Bengal 721657",
+                "payment_method": "COD",
+            },
+        )
+        self.assertEqual(blocked.status_code, 400)
+        self.assertIn("50 km", blocked.json()["detail"])
+
+        # Self-pickup is still allowed regardless of buyer's home city
+        pickup_ok = self.client.post(
+            "/api/orders",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "listing_id": bihar_item["id"],
+                "quantity_kg": 1,
+                "delivery_mode": "pickup",
+                "buyer_name": "Radius Buyer",
+                "buyer_email": "radiusbuyer@example.com",
+                "buyer_phone": "9876543210",
+                "buyer_address": "Haldia, West Bengal 721657",
+                "delivery_address": "",
+                "payment_method": "COD",
+            },
+        )
+        self.assertEqual(pickup_ok.status_code, 200)
 
 
 if __name__ == "__main__":

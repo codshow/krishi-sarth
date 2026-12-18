@@ -264,7 +264,7 @@ export const HUB_COORDS = {
   portblair: [11.62, 92.72],
 };
 
-export const MAX_NEARBY_KM = 60;
+export const MAX_NEARBY_KM = 50;
 
 const STOP_WORDS = new Set([
   'road', 'nagar', 'village', 'gram', 'india', 'west', 'east', 'north', 'south',
@@ -357,6 +357,50 @@ export const checkLocationDeliverable = (item, activeAddr) => {
     reason: `Farm in ${item.location} is outside ${MAX_NEARBY_KM} km of ${activeAddr.city || activeAddr.label}`,
     estKm: 250,
   };
+};
+
+export const checkDeliveryAddressUnder50Km = (items, addressText, activeAddr) => {
+  const list = Array.isArray(items) ? items.filter(Boolean) : [items].filter(Boolean);
+  const addr = String(addressText || '').trim();
+  if (!list.length || !addr) return { ok: true, reason: '' };
+  const dropPin = (addr.match(/\b([1-9]\d{5})\b/) || [])[1] || '';
+  const dropCoords =
+    activeAddr?.lat && activeAddr?.lng && addr.toLowerCase().includes(String(activeAddr.city || '').toLowerCase())
+      ? [Number(activeAddr.lat), Number(activeAddr.lng)]
+      : resolveHubCoords(addr.toLowerCase());
+
+  for (const item of list) {
+    const farmLoc = String(item.location || '').toLowerCase();
+    const farmPin = (String(item.location || '').match(/\b([1-9]\d{5})\b/) || [])[1] || '';
+    const farmCoords = resolveHubCoords(farmLoc);
+
+    if (farmCoords && dropCoords) {
+      const dist = Math.round(haversineKm(dropCoords[0], dropCoords[1], farmCoords[0], farmCoords[1]));
+      const eff = dist === 0 ? Math.min(Number(item.distance_km || 8), MAX_NEARBY_KM - 1) : dist;
+      if (eff > MAX_NEARBY_KM) {
+        return {
+          ok: false,
+          reason: `Delivery is locked to ${MAX_NEARBY_KM} km around the farm (${item.location} is ~${eff} km away). Choose Self-Pickup or a nearby farm.`,
+        };
+      }
+      continue;
+    }
+
+    if (farmPin && dropPin && farmPin.slice(0, 2) !== dropPin.slice(0, 2)) {
+      return {
+        ok: false,
+        reason: `Delivery is locked to ${MAX_NEARBY_KM} km around ${item.location} (PIN ${dropPin} is outside this region). Choose Self-Pickup or a nearby farm.`,
+      };
+    }
+
+    if (Number(item.distance_km || 10) > MAX_NEARBY_KM) {
+      return {
+        ok: false,
+        reason: `Delivery is locked to ${MAX_NEARBY_KM} km around ${item.location}. Choose Self-Pickup or a nearby farm.`,
+      };
+    }
+  }
+  return { ok: true, reason: '' };
 };
 
 /**
