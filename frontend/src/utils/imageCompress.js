@@ -22,7 +22,8 @@ export function compressImageFile(file, maxWidth = 800, quality = 0.78) {
         canvas.height = h;
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', quality));
+        const webpData = canvas.toDataURL('image/webp', quality);
+        resolve(webpData.startsWith('data:image/webp') ? webpData : canvas.toDataURL('image/jpeg', quality));
       };
       img.src = reader.result;
     };

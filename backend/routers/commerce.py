@@ -4,7 +4,7 @@ import os
 import random
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException
 from pydantic import BaseModel
 
 import auth_deps
@@ -206,7 +206,14 @@ def api_cart_checkout(
     req: CartCheckoutRequest,
     background_tasks: BackgroundTasks,
     user: dict = Depends(auth_deps.get_current_user),
+    idempotency_key: Optional[str] = Header(default=None),
 ):
+    from services.infra import cache, idempotency_store
+
+    if idempotency_key:
+        cached = idempotency_store.get(f"cart_checkout:{user.get('email', '')}", idempotency_key)
+        if cached is not None:
+            return cached
     if req.razorpay_order_id and req.razorpay_payment_id:
         if not _verify_rzp_sig(req.razorpay_order_id, req.razorpay_payment_id, req.razorpay_signature):
             raise HTTPException(status_code=400, detail="Payment verification signature mismatch")
@@ -255,7 +262,11 @@ def api_cart_checkout(
         order=order,
         skip_email=order.get("buyer_email", "") if order.get("email_sent") else "",
     )
-    return {"order": order}
+    cache.delete_prefix("listings:")
+    res_body = {"order": order}
+    if idempotency_key:
+        idempotency_store.set(f"cart_checkout:{user.get('email', '')}", idempotency_key, res_body)
+    return res_body
 
 
 @router.post("/api/orders/{order_id}/cancel")

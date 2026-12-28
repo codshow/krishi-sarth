@@ -13,3 +13,8 @@ twilio
 pytest
 httpx
 psycopg2-binary
+argon2-cffi
+redis
+brotli-asgi
+opentelemetry-api
+opentelemetry-sdk

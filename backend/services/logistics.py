@@ -198,6 +198,10 @@ def get_shiprocket_token(force_refresh: bool = False) -> Optional[str]:
 
 
 def _shiprocket_request(method: str, path: str, **kwargs) -> Optional[requests.Response]:
+    from services.infra import CircuitOpenError, shiprocket_breaker
+
+    if not shiprocket_breaker.allow_request():
+        return None
     token = get_shiprocket_token()
     if not token:
         return None
@@ -210,11 +214,19 @@ def _shiprocket_request(method: str, path: str, **kwargs) -> Optional[requests.R
         if resp.status_code == 401:
             token = get_shiprocket_token(force_refresh=True)
             if not token:
+                shiprocket_breaker.record_failure()
                 return None
             headers["Authorization"] = f"Bearer {token}"
             resp = requests.request(method, url, headers=headers, timeout=12, **kwargs)
+        if resp.status_code >= 500:
+            shiprocket_breaker.record_failure()
+        else:
+            shiprocket_breaker.record_success()
         return resp
+    except CircuitOpenError:
+        return None
     except Exception:
+        shiprocket_breaker.record_failure()
         return None
 
 

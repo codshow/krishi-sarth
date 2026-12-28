@@ -31,6 +31,8 @@ const ProductCard = React.memo(function ProductCard({
         <div className="relative h-28 sm:h-36 lg:h-40 bg-[#EFECE4] overflow-hidden">
           <img
             loading="lazy"
+            width={400}
+            height={300}
             src={getCropImage(item)}
             onError={(e) => {
               e.currentTarget.onerror = null;

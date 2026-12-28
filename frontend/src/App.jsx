@@ -399,6 +399,11 @@ export default function App() {
   const [impactStats, setImpactStats] = useState(null);
   const [showMap, setShowMap] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const tmr = setTimeout(() => setDebouncedSearch(searchTerm), 250);
+    return () => clearTimeout(tmr);
+  }, [searchTerm]);
   const [filterType, setFilterType] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [sortBy, setSortBy] = useState('featured');
@@ -1184,7 +1189,7 @@ export default function App() {
   }, []);
 
   const visibleListings = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     const filtered = listings.filter((item) => {
       const canonical = getCanonicalCropTitle(item);
       const locName = getLocalizedCrop(canonical, lang);
@@ -1212,7 +1217,7 @@ export default function App() {
       if (Boolean(da?.ok) !== Boolean(db?.ok)) return da?.ok ? -1 : 1;
       return Number(da?.estKm ?? 999) - Number(db?.estKm ?? 999);
     });
-  }, [listings, searchTerm, filterType, categoryFilter, lang, onlyNearbyFilter, deliverabilityMap, getCanonicalCropTitle]);
+  }, [listings, debouncedSearch, filterType, categoryFilter, lang, onlyNearbyFilter, deliverabilityMap, getCanonicalCropTitle]);
 
   // Group identical product varieties into 1 unique card; all farmers & locations appear inside on click
   const groupedProducts = useMemo(() => {
@@ -1304,6 +1309,9 @@ export default function App() {
       openRoleAuthModal('customer');
       return;
     }
+    const prevList = wishlistItems;
+    const wasSaved = wishlistIdSet.has(item.id);
+    setWishlistItems(wasSaved ? prevList.filter((w) => w.id !== item.id) : [item, ...prevList]);
     try {
       const d = await apiFetch('/api/wishlist/toggle', {
         method: 'POST',
@@ -1312,18 +1320,26 @@ export default function App() {
       notify('success', d.saved ? `${item.crop} saved to Wishlist!` : `Removed ${item.crop} from Wishlist.`);
       apiFetch('/api/wishlist').then((w) => setWishlistItems(w.items || [])).catch(() => {});
     } catch (err) {
+      setWishlistItems(prevList);
       notify('error', err.message);
     }
-  }, [userSession?.token, openRoleAuthModal, notify]);
+  }, [userSession?.token, wishlistItems, wishlistIdSet, openRoleAuthModal, notify]);
 
   const handleAddToCart = useCallback(async (item, qty = 2) => {
     if (!userSession?.token) {
       openRoleAuthModal('customer');
       return;
     }
+    const prevItems = cartItems;
+    const prevSub = cartSubtotal;
+    const existing = cartItems.find((c) => c.id === item.id);
+    const targetQty = (existing ? Number(existing.cart_qty_kg) : 0) + qty;
+    const optimisticItems = existing
+      ? cartItems.map((c) => (c.id === item.id ? { ...c, cart_qty_kg: targetQty } : c))
+      : [{ ...item, cart_qty_kg: targetQty }, ...cartItems];
+    setCartItems(optimisticItems);
+    setCartSubtotal(round2(optimisticItems.reduce((acc, c) => acc + Number(c.cart_qty_kg || 0) * Number(c.price_per_kg || 0), 0)));
     try {
-      const existing = cartItems.find((c) => c.id === item.id);
-      const targetQty = (existing ? Number(existing.cart_qty_kg) : 0) + qty;
       const d = await apiFetch('/api/cart', {
         method: 'POST',
         body: JSON.stringify({ listing_id: item.id, quantity_kg: targetQty }),
@@ -1332,9 +1348,11 @@ export default function App() {
       setCartSubtotal(d.subtotal || 0);
       notify('success', `${item.crop} added to Farm Basket!`);
     } catch (err) {
+      setCartItems(prevItems);
+      setCartSubtotal(prevSub);
       notify('error', err.message);
     }
-  }, [userSession?.token, cartItems, openRoleAuthModal, notify]);
+  }, [userSession?.token, cartItems, cartSubtotal, openRoleAuthModal, notify]);
 
   const handleUpdateCartQty = async (listingId, qty) => {
     try {
@@ -1499,9 +1517,11 @@ export default function App() {
       }
 
       let orderData;
+      const idempKey = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `ks-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       if (isCartMode) {
         const res = await apiFetch('/api/cart/checkout', {
           method: 'POST',
+          headers: { 'Idempotency-Key': idempKey },
           body: JSON.stringify({
             buyer_name: buyerName.trim(),
             buyer_phone: buyerPhone.trim(),
@@ -1526,6 +1546,7 @@ export default function App() {
         const resolvedAddr = deliveryMode === 'delivery' ? buyerAddress : `Self-Pickup (${buyItem.location})`;
         const res = await apiFetch('/api/orders', {
           method: 'POST',
+          headers: { 'Idempotency-Key': idempKey },
           body: JSON.stringify({
             listing_id: buyItem.id,
             quantity_kg: orderedQty,
@@ -2126,6 +2147,7 @@ export default function App() {
       </header>
 
       {/* ==================== ROUTE VIEWS ==================== */}
+      <div key={activeTab} className="ks-page-enter">
       {activeTab === 'trace' && (
         <Suspense fallback={<PageChunkLoader />}>
           <TracePage orderId={traceOrderId} onBack={() => goToTab('siddha')} />
@@ -2926,6 +2948,7 @@ export default function App() {
       />
 
       {/* BRANDED MULTI-COLUMN FOOTER + INTEGRATED 24x7 HELP DESK */}
+      </div>
       <footer className="w-full max-w-[1600px] mx-auto px-2.5 sm:px-6 lg:px-8 pt-6 pb-4 sm:py-8">
         <div className="rounded-3xl bg-gradient-to-br from-[#0F3D22] via-[#1B6B3A] to-[#0D2E1B] text-white p-5 sm:p-8 lg:p-10 shadow-xl border border-white/10 space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-6 sm:gap-8">

@@ -20,7 +20,7 @@ export async function apiFetch(path, options = {}) {
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(options.headers || {}),
   };
-  const res = await fetch(`${API_URL}${path}`, { ...options, headers });
+  const res = await fetch(`${API_URL}${path}`, { credentials: 'include', ...options, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const msg =

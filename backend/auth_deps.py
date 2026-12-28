@@ -5,9 +5,34 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import jwt
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request, Response
 
 JWT_SECRET = os.getenv("JWT_SECRET", "dev-krishi-sarthi-secret-change-me")
+SESSION_COOKIE_NAME = "ks_session"
+
+
+def set_session_cookie(response: Response, token: str) -> None:
+    ttl_seconds = max(1, int(os.getenv("JWT_EXPIRY_HOURS", "12"))) * 3600
+    is_prod = bool(os.getenv("RENDER") or os.getenv("HTTPS_COOKIES", "").lower() in {"1", "true", "yes"})
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        max_age=ttl_seconds,
+        httponly=True,
+        secure=is_prod,
+        samesite="none" if is_prod else "lax",
+        path="/",
+    )
+
+
+def clear_session_cookie(response: Response) -> None:
+    is_prod = bool(os.getenv("RENDER") or os.getenv("HTTPS_COOKIES", "").lower() in {"1", "true", "yes"})
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        secure=is_prod,
+        samesite="none" if is_prod else "lax",
+    )
 
 
 def issue_token(user: dict) -> str:
@@ -35,12 +60,12 @@ def decode_token(token: str) -> dict:
 
 def _extract_bearer(request: Request) -> Optional[str]:
     auth = request.headers.get("Authorization", "")
-    if not auth:
-        return None
-    parts = auth.split(" ", 1)
-    if len(parts) == 2 and parts[0].lower() == "bearer" and parts[1].strip():
-        return parts[1].strip()
-    return None
+    if auth:
+        parts = auth.split(" ", 1)
+        if len(parts) == 2 and parts[0].lower() == "bearer" and parts[1].strip():
+            return parts[1].strip()
+    cookie_tok = (request.cookies.get(SESSION_COOKIE_NAME) or "").strip()
+    return cookie_tok or None
 
 
 def get_optional_user(request: Request) -> Optional[dict]:

@@ -3,6 +3,7 @@ import re
 import os
 import random
 import smtplib
+import time
 from datetime import datetime, timezone, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -12,10 +13,10 @@ from typing import Optional
 import html as _html
 import requests
 from dotenv import load_dotenv
-from fastapi import FastAPI, BackgroundTasks, Depends, HTTPException, File, Form, UploadFile
+from fastapi import FastAPI, BackgroundTasks, Depends, Header, HTTPException, File, Form, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import Response
+from brotli_asgi import BrotliMiddleware
 from pydantic import BaseModel
 
 import auth_deps
@@ -24,6 +25,7 @@ import db_extras
 from auth_deps import issue_token
 from agents import krishi_graph, LANG_CODE_MAP, translate_texts_batch, transcribe_audio_bytes
 from routers import admin, agritech, commerce, farmer, logistics
+from services.infra import cache, get_tracer, idempotency_store, latency_monitor, logger as infra_logger, new_request_id
 from tools import get_mandi_comparison, recommend_crop_plan, SCHEMES_DB
 from vision_weather import fetch_village_weather
 from seed_catalog_extra import build_extra_100_listings, build_extra_1000_listings, build_extra_2000_listings
@@ -228,6 +230,7 @@ def generate_invoice_pdf_bytes(order: dict) -> bytes:
 
 app = FastAPI(title="Krishi-Sarthi API", version="4.0.0")
 
+app.add_middleware(BrotliMiddleware, minimum_size=1000)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(
     CORSMiddleware,
@@ -236,6 +239,39 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def observability_middleware(request: Request, call_next):
+    req_id = request.headers.get("X-Request-ID") or new_request_id()
+    tracer = get_tracer()
+    start = time.perf_counter()
+    with tracer.start_as_current_span(f"{request.method} {request.url.path}") as span:
+        span.set_attribute("http.method", request.method)
+        span.set_attribute("http.target", request.url.path)
+        span.set_attribute("http.request_id", req_id)
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            dur_ms = (time.perf_counter() - start) * 1000.0
+            latency_monitor.record(dur_ms, 500)
+            infra_logger.error(
+                "Unhandled request error",
+                extra={"request_id": req_id, "method": request.method, "path": request.url.path, "status_code": 500, "duration_ms": round(dur_ms, 2)},
+                exc_info=exc,
+            )
+            raise
+        dur_ms = (time.perf_counter() - start) * 1000.0
+        latency_monitor.record(dur_ms, response.status_code)
+        span.set_attribute("http.status_code", response.status_code)
+        response.headers["X-Request-ID"] = req_id
+        response.headers["X-Response-Time-Ms"] = f"{dur_ms:.2f}"
+        if not request.url.path.startswith("/api/health"):
+            infra_logger.info(
+                f"{request.method} {request.url.path} -> {response.status_code}",
+                extra={"request_id": req_id, "method": request.method, "path": request.url.path, "status_code": response.status_code, "duration_ms": round(dur_ms, 2)},
+            )
+        return response
 app.include_router(commerce.router)
 app.include_router(farmer.router)
 app.include_router(agritech.router)
@@ -919,15 +955,53 @@ def healthz():
 
 @app.get("/")
 def root():
-    return {"status": "ok", "service": "Krishi-Sarthi API", "total_listings": len(db.get_listings())}
+    cached = cache.get_json("listings:all:0")
+    total = len(cached) if cached is not None else len(db.get_listings())
+    return {"status": "ok", "service": "Krishi-Sarthi API", "total_listings": total}
+
+
+@app.get("/api/health")
+def health_check():
+    return {"status": "healthy", "service": "Krishi-Sarthi API", "cache": cache.backend_name}
+
+
+@app.get("/api/metrics")
+def api_metrics():
+    return {"status": "ok", **latency_monitor.snapshot()}
+
 
 @app.get("/api/schemes")
 def get_schemes():
     return {"schemes": SCHEMES_DB}
 
+
 @app.get("/api/listings")
-def get_listings(organic_only: bool = False):
-    return {"listings": db.get_listings(organic_only=organic_only)}
+def get_listings(
+    organic_only: bool = False,
+    page: int = 1,
+    limit: Optional[int] = None,
+    search: str = "",
+):
+    cache_key = f"listings:all:{1 if organic_only else 0}"
+    items = cache.get_json(cache_key)
+    if items is None:
+        items = db.get_listings(organic_only=organic_only)
+        cache.set_json(cache_key, items, ttl_seconds=60)
+    if search.strip():
+        q = search.strip().lower()
+        items = [
+            it for it in items
+            if q in str(it.get("crop", "")).lower()
+            or q in str(it.get("location", "")).lower()
+            or q in str(it.get("farmer", "")).lower()
+        ]
+    total = len(items)
+    if limit is not None and limit > 0:
+        safe_page = max(1, page)
+        start = (safe_page - 1) * limit
+        paged = items[start : start + limit]
+        return {"listings": paged, "total": total, "page": safe_page, "limit": limit, "has_more": (start + limit) < total}
+    return {"listings": items, "total": total}
 
 @app.post("/api/listings")
 def create_listing(
@@ -952,6 +1026,7 @@ def create_listing(
             "bio_inputs": item.bio_inputs,
         }
     )
+    cache.delete_prefix("listings:")
     notify_admin_event(
         background_tasks,
         subject=f"[New Harvest] {created['crop']} listed by {created['farmer']}",
@@ -978,7 +1053,7 @@ class OAuthLoginRequest(BaseModel):
 
 
 @app.post("/api/oauth-login")
-def oauth_login(req: OAuthLoginRequest, background_tasks: BackgroundTasks):
+def oauth_login(req: OAuthLoginRequest, response: Response, background_tasks: BackgroundTasks):
     provider_clean = (req.provider or "google").strip().lower()
     role_clean = req.role if req.role in {"customer", "farmer", "admin"} else "customer"
     name_clean = (req.name or "").strip()
@@ -1019,7 +1094,8 @@ def oauth_login(req: OAuthLoginRequest, background_tasks: BackgroundTasks):
     if is_new_user:
         if (req.referral_code or "").strip():
             referral_applied = db.apply_referral_for_new_user(email_clean, req.referral_code)
-        notify_admin_event(
+        cache.delete_prefix("listings:")
+    notify_admin_event(
             background_tasks,
             subject=f"[New Account] {user_obj['name']} joined via {provider_clean.title()}",
             title="New User Registered (OAuth)",
@@ -1031,12 +1107,14 @@ def oauth_login(req: OAuthLoginRequest, background_tasks: BackgroundTasks):
                 ("Referral Applied", f"{referral_applied['code']} (Inviter: {referral_applied['referrer_email']})" if referral_applied else "None"),
             ],
         )
+    token = issue_token(user_obj)
+    auth_deps.set_session_cookie(response, token)
     return {
         "verified": True,
         "provider": provider_clean,
         "is_new_user": is_new_user,
         "referral_applied": referral_applied,
-        "token": issue_token(user_obj),
+        "token": token,
         "user": {**user_obj, "is_owner_admin": auth_deps.is_admin_email(email_clean)},
     }
 
@@ -1051,7 +1129,7 @@ class RegisterRequest(BaseModel):
 
 
 @app.post("/api/register")
-def register_user(req: RegisterRequest, background_tasks: BackgroundTasks):
+def register_user(req: RegisterRequest, response: Response, background_tasks: BackgroundTasks):
     email_clean = (req.email or "").strip().lower()
     name_clean = (req.name or "").strip()
     if not name_clean:
@@ -1076,6 +1154,7 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks):
     referral_applied = None
     if is_new_account and (req.referral_code or "").strip():
         referral_applied = db.apply_referral_for_new_user(email_clean, req.referral_code)
+    cache.delete_prefix("listings:")
     notify_admin_event(
         background_tasks,
         subject=f"[New Account] {user_obj['name']} ({user_obj['role']})",
@@ -1089,10 +1168,12 @@ def register_user(req: RegisterRequest, background_tasks: BackgroundTasks):
             ("Referral Inviter", referral_applied["referrer_email"] if referral_applied else "None"),
         ],
     )
+    token = issue_token(user_obj)
+    auth_deps.set_session_cookie(response, token)
     return {
         "verified": True,
         "referral_applied": referral_applied,
-        "token": issue_token(user_obj),
+        "token": token,
         "user": {**user_obj, "is_owner_admin": auth_deps.is_admin_email(email_clean)},
     }
 
@@ -1136,7 +1217,7 @@ def check_email_status(req: CheckEmailRequest):
 
 
 @app.post("/api/password-login")
-def password_login(req: PasswordLoginRequest):
+def password_login(req: PasswordLoginRequest, response: Response):
     email_clean = (req.email or "").strip().lower()
     if not email_clean or "@" not in email_clean:
         raise HTTPException(status_code=400, detail="Enter a valid email address.")
@@ -1154,11 +1235,19 @@ def password_login(req: PasswordLoginRequest):
         raise HTTPException(status_code=404, detail=str(e))
     except PermissionError as e:
         raise HTTPException(status_code=401, detail=str(e))
+    token = issue_token(user_obj)
+    auth_deps.set_session_cookie(response, token)
     return {
         "verified": True,
-        "token": issue_token(user_obj),
+        "token": token,
         "user": {**user_obj, "is_owner_admin": auth_deps.is_admin_email(email_clean)},
     }
+
+
+@app.post("/api/logout")
+def logout_session(response: Response):
+    auth_deps.clear_session_cookie(response)
+    return {"ok": True, "message": "Signed out cleanly"}
 
 
 @app.get("/api/orders")
@@ -1174,7 +1263,12 @@ def place_order(
     order: OrderCreate,
     background_tasks: BackgroundTasks,
     user: dict = Depends(auth_deps.get_current_user),
+    idempotency_key: Optional[str] = Header(default=None),
 ):
+    if idempotency_key:
+        cached_resp = idempotency_store.get(f"order:{user.get('email', '')}", idempotency_key)
+        if cached_resp is not None:
+            return cached_resp
     smtp_ready = is_email_configured()
     buyer_email_clean = (user.get("email") or order.buyer_email or "").strip().lower()
     has_email = bool(buyer_email_clean and "@" in buyer_email_clean)
@@ -1288,6 +1382,7 @@ def place_order(
 
     notify_farmers_new_order(background_tasks, new_order, listing_id=order.listing_id)
 
+    cache.delete_prefix("listings:")
     notify_admin_event(
         background_tasks,
         subject=f"[New Order] {new_order['order_id']} • Rs.{new_order['grand_total']:.2f} ({new_order['crop']})",
@@ -1303,7 +1398,10 @@ def place_order(
         skip_email=new_order.get("buyer_email", "") if new_order.get("email_sent") else "",
     )
 
-    return {"order": new_order, "remaining_kg": remaining_kg}
+    result_payload = {"order": new_order, "remaining_kg": remaining_kg}
+    if idempotency_key:
+        idempotency_store.set(f"order:{user.get('email', '')}", idempotency_key, result_payload)
+    return result_payload
 
 @app.post("/api/deal-alert")
 def trigger_deal_alert(req: DealAlertRequest, background_tasks: BackgroundTasks):
@@ -1608,7 +1706,7 @@ def api_send_otp(req: SendOtpRequest):
 
 
 @app.post("/api/verify-otp")
-def api_verify_otp(req: VerifyOtpRequest, background_tasks: BackgroundTasks):
+def api_verify_otp(req: VerifyOtpRequest, response: Response, background_tasks: BackgroundTasks):
     raw_target = req.email or req.identifier or ""
     norm = _parse_otp_email(raw_target)
     if not norm:
@@ -1661,7 +1759,8 @@ def api_verify_otp(req: VerifyOtpRequest, background_tasks: BackgroundTasks):
     if is_new_user:
         if (req.referral_code or "").strip():
             referral_applied = db.apply_referral_for_new_user(norm, req.referral_code)
-        notify_admin_event(
+        cache.delete_prefix("listings:")
+    notify_admin_event(
             background_tasks,
             subject=f"[New Account] {user_obj['name']} ({user_obj['role']}) via Email OTP",
             title="New User Account Created (OTP)",
@@ -1674,10 +1773,12 @@ def api_verify_otp(req: VerifyOtpRequest, background_tasks: BackgroundTasks):
                 ("Referral Inviter", referral_applied["referrer_email"] if referral_applied else "None"),
             ],
         )
+    token = issue_token(user_obj)
+    auth_deps.set_session_cookie(response, token)
     return {
         "status": "verified",
         "is_new_user": is_new_user,
         "referral_applied": referral_applied,
-        "token": issue_token(user_obj),
+        "token": token,
         "user": {**user_obj, "is_owner_admin": auth_deps.is_admin_email(norm)},
     }

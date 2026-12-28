@@ -846,10 +846,18 @@ def get_orders(email: str = "") -> list:
         return out
 
 
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
+
+_ARGON2 = PasswordHasher()
+
+
 def _hash_password(password: str, salt_hex: Optional[str] = None) -> str:
-    salt = bytes.fromhex(salt_hex) if salt_hex else os.urandom(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 100_000)
-    return f"{salt.hex()}${digest.hex()}"
+    if salt_hex:
+        salt = bytes.fromhex(salt_hex)
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 100_000)
+        return f"{salt.hex()}${digest.hex()}"
+    return _ARGON2.hash(password)
 
 
 def user_exists(email: str) -> bool:
@@ -887,10 +895,21 @@ def verify_password_user(email: str, password: str, role: str) -> dict:
                 raise LookupError("First time here? No account found for this email. Please create your account first.")
             if not existing["password_hash"]:
                 raise LookupError("No password set for this account yet. Please create an account or use Email OTP.")
-            salt_hex = existing["password_hash"].split("$", 1)[0]
-            candidate = _hash_password(password, salt_hex)
-            if not hmac.compare_digest(existing["password_hash"], candidate):
-                raise PermissionError("Incorrect email or password.")
+            stored_hash = existing["password_hash"]
+            if stored_hash.startswith("$argon2"):
+                try:
+                    _ARGON2.verify(stored_hash, password)
+                except VerifyMismatchError:
+                    raise PermissionError("Incorrect email or password.")
+                if _ARGON2.check_needs_rehash(stored_hash):
+                    conn.execute("UPDATE users SET password_hash = ? WHERE email = ?", (_ARGON2.hash(password), email_clean))
+            else:
+                salt_hex = stored_hash.split("$", 1)[0]
+                candidate = _hash_password(password, salt_hex)
+                if not hmac.compare_digest(stored_hash, candidate):
+                    raise PermissionError("Incorrect email or password.")
+                # Upgrade legacy PBKDF2 hash to Argon2id transparently
+                conn.execute("UPDATE users SET password_hash = ? WHERE email = ?", (_ARGON2.hash(password), email_clean))
             conn.execute("UPDATE users SET role = ? WHERE email = ?", (role, email_clean))
             final_ref = existing["referral_code"] if "referral_code" in existing.keys() and existing["referral_code"] else _make_referral_code(email_clean, existing["name"])
             conn.execute("UPDATE users SET referral_code = ? WHERE email = ? AND COALESCE(referral_code, '') = ''", (final_ref, email_clean))

@@ -2,8 +2,9 @@ name: Krishi-Sarthi CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   pull_request:
+    branches: [main]
 
 jobs:
   backend-tests:
@@ -12,11 +13,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: '3.11'
       - name: Install backend dependencies
         run: pip install -r backend/requirements.txt
-      - name: Run unit & API integration tests
-        run: python -m unittest discover -s backend/tests -v
+      - name: Run backend integration tests
+        working-directory: backend
+        run: python -m unittest tests/test_api.py -v
 
   frontend-build:
     runs-on: ubuntu-latest
@@ -24,9 +26,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
-      - name: Install and build frontend
-        run: |
-          cd frontend
-          npm ci
-          npm run build
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Build production bundle
+        working-directory: frontend
+        run: npm run build

@@ -171,6 +171,7 @@ class KrishiSarthiApiTests(unittest.TestCase):
 
     def test_order_stock_decrement_and_pdf(self):
         # Unauthenticated checkout returns 401
+        self.client.cookies.clear()
         unauth = self.client.post(
             "/api/orders",
             json={"listing_id": 1, "buyer_name": "Anita", "buyer_phone": "9876543210", "quantity_kg": 1},
@@ -840,6 +841,66 @@ class KrishiSarthiApiTests(unittest.TestCase):
             },
         )
         self.assertEqual(pickup_ok.status_code, 200)
+
+    def test_production_infra_argon2_cookies_pagination_idempotency_metrics(self):
+        # 1. Argon2id hashing + HttpOnly session cookie
+        reg = self.client.post(
+            "/api/register",
+            json={"name": "Infra User", "email": "infrauser@example.com", "password": "strongpass99", "role": "customer"},
+        )
+        self.assertEqual(reg.status_code, 200)
+        self.assertIn("ks_session", reg.cookies)
+        row = main.db._get_conn().execute("SELECT password_hash FROM users WHERE email = ?", ("infrauser@example.com",)).fetchone()
+        self.assertTrue(row["password_hash"].startswith("$argon2"))
+
+        # Cookie-based auth works even without Authorization header
+        orders_via_cookie = self.client.get("/api/orders", cookies={"ks_session": reg.json()["token"]})
+        self.assertEqual(orders_via_cookie.status_code, 200)
+        out = self.client.post("/api/logout")
+        self.assertEqual(out.status_code, 200)
+
+        # 2. Paginated /api/listings with search
+        pg = self.client.get("/api/listings?page=2&limit=5&search=patna")
+        self.assertEqual(pg.status_code, 200)
+        pg_body = pg.json()
+        self.assertEqual(pg_body["page"], 2)
+        self.assertEqual(pg_body["limit"], 5)
+        self.assertLessEqual(len(pg_body["listings"]), 5)
+        self.assertGreater(pg_body["total"], 5)
+
+        # 3. Idempotency-Key prevents duplicate orders
+        listings = self.client.get("/api/listings?limit=3").json()["listings"]
+        target = listings[0]
+        idemp_hdrs = {
+            "Authorization": f"Bearer {reg.json()['token']}",
+            "Idempotency-Key": "test-idemp-key-001",
+        }
+        ord_payload = {
+            "listing_id": target["id"],
+            "quantity_kg": 1,
+            "delivery_mode": "pickup",
+            "buyer_name": "Infra User",
+            "buyer_email": "infrauser@example.com",
+            "buyer_phone": "9876543210",
+            "buyer_address": "Patna",
+            "delivery_address": "",
+            "payment_method": "COD",
+        }
+        r1 = self.client.post("/api/orders", headers=idemp_hdrs, json=ord_payload)
+        r2 = self.client.post("/api/orders", headers=idemp_hdrs, json=ord_payload)
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r1.json()["order"]["order_id"], r2.json()["order"]["order_id"])
+
+        # 4. Health & p95 Metrics endpoints
+        h = self.client.get("/api/health")
+        self.assertEqual(h.status_code, 200)
+        self.assertEqual(h.json()["status"], "healthy")
+        m = self.client.get("/api/metrics")
+        self.assertEqual(m.status_code, 200)
+        m_body = m.json()
+        self.assertIn("p95_ms", m_body)
+        self.assertIn("circuits", m_body)
 
 
 if __name__ == "__main__":
