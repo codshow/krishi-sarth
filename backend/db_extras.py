@@ -72,8 +72,8 @@ def ensure_seed_community_data() -> None:
             # Replace empty or old placeholder Unsplash URLs on seeded gear rows with verified local /gear/* photos
             for g in seed_gear:
                 conn.execute(
-                    "UPDATE gear_rentals SET image_url = ? WHERE title = ? AND location = ? AND (COALESCE(image_url, '') = '' OR image_url LIKE 'https://images.unsplash.com/%')",
-                    (g[8], g[2], g[4]),
+                    "UPDATE gear_rentals SET image_url = ? WHERE title = ? AND location = ? AND (COALESCE(image_url, '') = '' OR image_url LIKE ?)",
+                    (g[8], g[2], g[4], "https://images.unsplash.com/%"),
                 )
 
             post_count = conn.execute("SELECT COUNT(*) FROM chaupal_posts").fetchone()[0]
